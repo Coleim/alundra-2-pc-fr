@@ -101,3 +101,11 @@ On peut lancer le programme avec des options (raccourci Windows, ou Terminal sur
 
 Ce programme est fait pour jouer avec votre propre exemplaire du jeu. Il est dérivé du code
 du jeu : ne le diffusez pas.
+
+## Réglages et touches
+
+F1 (ou le bouton Guide de la manette) ouvre le menu des réglages : image entière, multiple
+entier ou étirée dans la fenêtre (la fenêtre se redimensionne librement sans déformer l'image),
+lissage, plein écran, et remappage des touches du clavier et des boutons de la manette.
+Les réglages sont enregistrés dans `settings.ini` (dossier de l'application de l'utilisateur) ;
+le fichier se modifie aussi à la main.

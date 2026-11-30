@@ -28,6 +28,7 @@
 #include "engine.h"
 #include "host.h"
 #include "native_modules.h"
+#include "settings.h"
 
 #ifdef _WIN32
 /* laptops with two GPUs: ask for the fast one */
@@ -38,12 +39,12 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #define TITLE "Alundra 2"
 
 static struct {
-    int headless, fullscreen, scale, smooth, vsync, self_test;
+    int headless, cli_fullscreen, cli_scale, cli_smooth, cli_vsync, self_test, write_settings;
     long frames, shot_every;
     const char *data_opt, *saves_opt, *import, *dump_vram, *dump_ram, *shot_prefix, *verify;
-} opt = { 0, 0, 3, 0, 0, 0, -1, 0, NULL, NULL, NULL, NULL, NULL, "shot", NULL };
+} opt = { 0, 0, 0, 0, 0, 0, 0, -1, 0, NULL, NULL, NULL, NULL, NULL, "shot", NULL };
 
-static char s_data[1024], s_saves[1024];
+static char s_data[1024], s_saves[1024], s_settings_path[1100];
 static SDL_Window *s_win;
 static SDL_Renderer *s_ren;
 static SDL_Texture *s_tex15, *s_tex24;
@@ -136,6 +137,8 @@ static void choose_dirs(void)
     trim_slash(s_data);
     trim_slash(s_saves);
     SDL_CreateDirectory(s_saves);
+    snprintf(s_settings_path, sizeof s_settings_path, "%ssettings.ini", pref ? pref : "./");
+    if (getenv("A2_SETTINGS")) snprintf(s_settings_path, sizeof s_settings_path, "%s", getenv("A2_SETTINGS"));
     /* memory cards of the earlier (0.2) builds: copied once, the originals stay */
     char *old = SDL_GetPrefPath(NULL, "Alundra 2");
     for (int i = 1; old && !opt.saves_opt && !getenv("A2_SAVES") && i <= 2; ++i) {
@@ -173,30 +176,43 @@ void a2n_host_fatal_hook(void)
 
 /* ---------------------------------------------------------------- window */
 
-static void open_window(void)
+static void apply_fit(void)
 {
-    if (opt.headless || s_win) return;
-    const int w = 320 * opt.scale, h = 240 * opt.scale;
-    s_win = SDL_CreateWindow(TITLE, w, h, SDL_WINDOW_RESIZABLE | (opt.fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
-    if (!s_win) { fprintf(stderr, "a2: no window: %s\n", SDL_GetError()); exit(1); }
-    s_ren = SDL_CreateRenderer(s_win, NULL);
-    if (!s_ren) { fprintf(stderr, "a2: no renderer: %s\n", SDL_GetError()); exit(1); }
-    SDL_SetRenderVSync(s_ren, opt.vsync ? 1 : 0);
-    SDL_SetRenderLogicalPresentation(s_ren, 640, 480, SDL_LOGICAL_PRESENTATION_LETTERBOX);
-    s_tex15 = SDL_CreateTexture(s_ren, SDL_PIXELFORMAT_XBGR1555, SDL_TEXTUREACCESS_STREAMING, 1024, 512);
-    s_tex24 = SDL_CreateTexture(s_ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, 682, 512);
-    const SDL_ScaleMode mode = opt.smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST;
+    static const SDL_RendererLogicalPresentation mode[A2N_FIT_COUNT] = {
+        SDL_LOGICAL_PRESENTATION_LETTERBOX, SDL_LOGICAL_PRESENTATION_INTEGER_SCALE, SDL_LOGICAL_PRESENTATION_STRETCH };
+    SDL_SetRenderLogicalPresentation(s_ren, 640, 480, mode[g_settings.fit]);
+}
+
+static void apply_filter(void)
+{
+    const SDL_ScaleMode mode = g_settings.smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST;
     SDL_SetTextureScaleMode(s_tex15, mode);
     SDL_SetTextureScaleMode(s_tex24, mode);
 }
 
-static void toggle_fullscreen(void)
+static void open_window(void)
 {
-    opt.fullscreen = !opt.fullscreen;
-    SDL_SetWindowFullscreen(s_win, opt.fullscreen);
+    if (opt.headless || s_win) return;
+    const int w = 320 * g_settings.window_scale, h = 240 * g_settings.window_scale;
+    s_win = SDL_CreateWindow(TITLE, w, h, SDL_WINDOW_RESIZABLE | (g_settings.fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
+    if (!s_win) { fprintf(stderr, "a2: no window: %s\n", SDL_GetError()); exit(1); }
+    s_ren = SDL_CreateRenderer(s_win, NULL);
+    if (!s_ren) { fprintf(stderr, "a2: no renderer: %s\n", SDL_GetError()); exit(1); }
+    SDL_SetRenderVSync(s_ren, g_settings.vsync ? 1 : 0);
+    apply_fit();
+    s_tex15 = SDL_CreateTexture(s_ren, SDL_PIXELFORMAT_XBGR1555, SDL_TEXTUREACCESS_STREAMING, 1024, 512);
+    s_tex24 = SDL_CreateTexture(s_ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, 682, 512);
+    apply_filter();
 }
 
-static void present(void)
+static void toggle_fullscreen(void)
+{
+    g_settings.fullscreen = !g_settings.fullscreen;
+    SDL_SetWindowFullscreen(s_win, g_settings.fullscreen);
+}
+
+/* the game's picture, drawn but not yet shown */
+static void draw_picture(void)
 {
     int x, y, w, h, depth24, on;
     a2n_gpu_display(&x, &y, &w, &h, &depth24, &on);
@@ -222,6 +238,11 @@ static void present(void)
         const SDL_FRect src = { 0, 0, (float)w, (float)h }, dst = { 0, 0, 640, 480 };
         SDL_RenderTexture(s_ren, t, &src, &dst);
     }
+}
+
+static void present(void)
+{
+    draw_picture();
     SDL_RenderPresent(s_ren);
 }
 
@@ -232,26 +253,6 @@ enum {
     B_UP = 1 << 4, B_RIGHT = 1 << 5, B_DOWN = 1 << 6, B_LEFT = 1 << 7,
     B_L2 = 1 << 8, B_R2 = 1 << 9, B_L1 = 1 << 10, B_R1 = 1 << 11,
     B_TRIANGLE = 1 << 12, B_CIRCLE = 1 << 13, B_CROSS = 1 << 14, B_SQUARE = 1 << 15,
-};
-
-static const struct { SDL_Scancode key; uint16_t bit; } s_keys[] = {
-    { SDL_SCANCODE_UP, B_UP }, { SDL_SCANCODE_DOWN, B_DOWN },
-    { SDL_SCANCODE_LEFT, B_LEFT }, { SDL_SCANCODE_RIGHT, B_RIGHT },
-    { SDL_SCANCODE_X, B_CROSS }, { SDL_SCANCODE_SPACE, B_CROSS },
-    { SDL_SCANCODE_C, B_CIRCLE }, { SDL_SCANCODE_Z, B_SQUARE }, { SDL_SCANCODE_S, B_TRIANGLE },
-    { SDL_SCANCODE_Q, B_L1 }, { SDL_SCANCODE_E, B_R1 }, { SDL_SCANCODE_1, B_L2 }, { SDL_SCANCODE_3, B_R2 },
-    { SDL_SCANCODE_RETURN, B_START }, { SDL_SCANCODE_BACKSPACE, B_SELECT },
-    { SDL_SCANCODE_RSHIFT, B_SELECT },
-};
-
-static const struct { SDL_GamepadButton b; uint16_t bit; } s_buttons[] = {
-    { SDL_GAMEPAD_BUTTON_SOUTH, B_CROSS }, { SDL_GAMEPAD_BUTTON_EAST, B_CIRCLE },
-    { SDL_GAMEPAD_BUTTON_WEST, B_SQUARE }, { SDL_GAMEPAD_BUTTON_NORTH, B_TRIANGLE },
-    { SDL_GAMEPAD_BUTTON_BACK, B_SELECT }, { SDL_GAMEPAD_BUTTON_START, B_START },
-    { SDL_GAMEPAD_BUTTON_LEFT_STICK, B_L3 }, { SDL_GAMEPAD_BUTTON_RIGHT_STICK, B_R3 },
-    { SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, B_L1 }, { SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, B_R1 },
-    { SDL_GAMEPAD_BUTTON_DPAD_UP, B_UP }, { SDL_GAMEPAD_BUTTON_DPAD_DOWN, B_DOWN },
-    { SDL_GAMEPAD_BUTTON_DPAD_LEFT, B_LEFT }, { SDL_GAMEPAD_BUTTON_DPAD_RIGHT, B_RIGHT },
 };
 
 static uint8_t axis8(Sint16 v) { return (uint8_t)((v + 32768) >> 8); }
@@ -319,13 +320,17 @@ void a2n_host_pad(int port, A2nPadState *out)
     out->buttons = scripted_buttons();
     if (opt.headless) return;
     const bool *kb = SDL_GetKeyboardState(NULL);
-    for (size_t i = 0; i < sizeof s_keys / sizeof s_keys[0]; ++i)
-        if (kb[s_keys[i].key]) out->buttons |= s_keys[i].bit;
+    for (int b = 0; b < A2N_NBUTTONS; ++b)
+        for (int i = 0; i < A2N_KEYS_PER_BUTTON; ++i)
+            if (g_settings.key[b][i] && kb[g_settings.key[b][i]]) out->buttons |= (uint16_t)(1u << b);
     if (s_pad) {
-        for (size_t i = 0; i < sizeof s_buttons / sizeof s_buttons[0]; ++i)
-            if (SDL_GetGamepadButton(s_pad, s_buttons[i].b)) out->buttons |= s_buttons[i].bit;
-        if (SDL_GetGamepadAxis(s_pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16000) out->buttons |= B_L2;
-        if (SDL_GetGamepadAxis(s_pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000) out->buttons |= B_R2;
+        for (int b = 0; b < A2N_NBUTTONS; ++b) {
+            const int p = g_settings.pad[b];
+            const int down = p == A2N_PAD_TRIGGER_L2 ? SDL_GetGamepadAxis(s_pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16000
+                           : p == A2N_PAD_TRIGGER_R2 ? SDL_GetGamepadAxis(s_pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000
+                           : p >= 0 && SDL_GetGamepadButton(s_pad, (SDL_GamepadButton)p);
+            if (down) out->buttons |= (uint16_t)(1u << b);
+        }
         out->lx = axis8(SDL_GetGamepadAxis(s_pad, SDL_GAMEPAD_AXIS_LEFTX));
         out->ly = axis8(SDL_GetGamepadAxis(s_pad, SDL_GAMEPAD_AXIS_LEFTY));
         out->rx = axis8(SDL_GetGamepadAxis(s_pad, SDL_GAMEPAD_AXIS_RIGHTX));
@@ -340,6 +345,8 @@ void a2n_host_rumble(int port, uint8_t small, uint8_t big)
     s_rumble_big = big;
 }
 
+static int s_menu_wanted;
+
 static void open_first_gamepad(void)
 {
     if (s_pad) return;
@@ -351,6 +358,8 @@ static void open_first_gamepad(void)
 
 /* ---------------------------------------------------------------- events */
 
+static void run_menu(void);
+
 static void handle_event(const SDL_Event *e)
 {
     switch (e->type) {
@@ -361,8 +370,13 @@ static void handle_event(const SDL_Event *e)
         if (e->key.scancode == SDL_SCANCODE_F11 ||
             (e->key.scancode == SDL_SCANCODE_RETURN && (e->key.mod & SDL_KMOD_ALT)))
             toggle_fullscreen();
-        else if (e->key.scancode == SDL_SCANCODE_ESCAPE && opt.fullscreen)
+        else if (e->key.scancode == SDL_SCANCODE_ESCAPE && g_settings.fullscreen)
             toggle_fullscreen();
+        else if (e->key.scancode == SDL_SCANCODE_F1)
+            s_menu_wanted = 1;
+        break;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        if (e->gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE) s_menu_wanted = 1;
         break;
     case SDL_EVENT_GAMEPAD_ADDED:
         open_first_gamepad();
@@ -377,6 +391,189 @@ static void handle_event(const SDL_Event *e)
     default:
         break;
     }
+}
+
+
+/* ---------------------------------------------------------------- settings menu (F1) */
+
+static void save_settings(void) { a2n_settings_save(s_settings_path); }
+
+static const char *key_label(int b, char *buf, size_t n)
+{
+    buf[0] = 0;
+    for (int i = 0; i < A2N_KEYS_PER_BUTTON; ++i)
+        if (g_settings.key[b][i]) snprintf(buf + strlen(buf), n - strlen(buf), "%s%s", buf[0] ? ", " : "",
+                                           SDL_GetScancodeName((SDL_Scancode)g_settings.key[b][i]));
+    if (!buf[0]) snprintf(buf, n, "-");
+    return buf;
+}
+
+static const char *pad_label(int b)
+{
+    const int p = g_settings.pad[b];
+    if (p == A2N_PAD_TRIGGER_L2) return "gachette gauche";
+    if (p == A2N_PAD_TRIGGER_R2) return "gachette droite";
+    if (p < 0) return "-";
+    const char *s = SDL_GetGamepadStringForButton((SDL_GamepadButton)p);
+    return s ? s : "?";
+}
+
+/* a key goes to one button only */
+static void bind_key(int b, SDL_Scancode sc)
+{
+    for (int j = 0; j < A2N_NBUTTONS; ++j)
+        for (int i = 0; i < A2N_KEYS_PER_BUTTON; ++i)
+            if (g_settings.key[j][i] == (int)sc) g_settings.key[j][i] = 0;
+    memset(g_settings.key[b], 0, sizeof g_settings.key[b]);
+    g_settings.key[b][0] = (int)sc;
+}
+
+static void bind_pad(int b, int code)
+{
+    for (int j = 0; j < A2N_NBUTTONS; ++j)
+        if (g_settings.pad[j] == code) g_settings.pad[j] = -1;
+    g_settings.pad[b] = code;
+}
+
+enum { MENU_MAIN, MENU_KEYS, MENU_PAD };
+enum { M_FIT, M_SMOOTH, M_FULL, M_VSYNC, M_KEYS, M_PAD, M_DEFAULT_KEYS, M_CLOSE, M_COUNT };
+
+static void menu_text(float x, float y, const char *s, int selected)
+{
+    SDL_SetRenderDrawColor(s_ren, selected ? 255 : 200, selected ? 220 : 200, selected ? 80 : 200, 255);
+    SDL_RenderDebugText(s_ren, x / 1.5f, y / 1.5f, s);
+}
+
+static void run_menu(void)
+{
+    if (s_audio) SDL_PauseAudioStreamDevice(s_audio);
+    int page = MENU_MAIN, sel = 0, waiting = 0, done = 0;
+    SDL_SetRenderScale(s_ren, 1, 1);
+    while (!done) {
+        SDL_Event e;
+        int up = 0, down = 0, left = 0, right = 0, ok = 0, back = 0;
+        while (SDL_PollEvent(&e)) {
+            if (e.type == SDL_EVENT_QUIT) { save_settings(); SDL_Quit(); exit(0); }
+            if (e.type == SDL_EVENT_GAMEPAD_ADDED) open_first_gamepad();
+            if (waiting && page == MENU_KEYS && e.type == SDL_EVENT_KEY_DOWN) {
+                if (e.key.scancode == SDL_SCANCODE_ESCAPE) { }
+                else if (e.key.scancode == SDL_SCANCODE_DELETE) memset(g_settings.key[sel], 0, sizeof g_settings.key[sel]);
+                else bind_key(sel, e.key.scancode);
+                waiting = 0;
+                continue;
+            }
+            if (waiting && page == MENU_PAD) {
+                if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) { bind_pad(sel, e.gbutton.button); waiting = 0; }
+                else if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && e.gaxis.value > 20000 &&
+                         (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
+                    bind_pad(sel, e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? A2N_PAD_TRIGGER_L2 : A2N_PAD_TRIGGER_R2);
+                    waiting = 0;
+                } else if (e.type == SDL_EVENT_KEY_DOWN) {
+                    if (e.key.scancode == SDL_SCANCODE_DELETE) g_settings.pad[sel] = -1;
+                    waiting = 0;
+                }
+                continue;
+            }
+            if (e.type == SDL_EVENT_KEY_DOWN) {
+                switch (e.key.scancode) {
+                case SDL_SCANCODE_UP: up = 1; break;
+                case SDL_SCANCODE_DOWN: down = 1; break;
+                case SDL_SCANCODE_LEFT: left = 1; break;
+                case SDL_SCANCODE_RIGHT: right = 1; break;
+                case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: ok = 1; break;
+                case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_F1: back = 1; break;
+                default: break;
+                }
+            } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+                switch (e.gbutton.button) {
+                case SDL_GAMEPAD_BUTTON_DPAD_UP: up = 1; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_DOWN: down = 1; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_LEFT: left = 1; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: right = 1; break;
+                case SDL_GAMEPAD_BUTTON_SOUTH: ok = 1; break;
+                case SDL_GAMEPAD_BUTTON_EAST: case SDL_GAMEPAD_BUTTON_GUIDE: back = 1; break;
+                default: break;
+                }
+            }
+        }
+        const int count = page == MENU_MAIN ? M_COUNT : A2N_NBUTTONS + 1;
+        if (!waiting) {
+            if (up) sel = (sel + count - 1) % count;
+            if (down) sel = (sel + 1) % count;
+            if (back) {
+                if (page == MENU_MAIN) done = 1;
+                else { sel = page == MENU_KEYS ? M_KEYS : M_PAD; page = MENU_MAIN; }
+            }
+            if (page == MENU_MAIN) {
+                const int step = right - left;
+                if (sel == M_FIT && (step || ok)) g_settings.fit = (g_settings.fit + (step ? step : 1) + A2N_FIT_COUNT) % A2N_FIT_COUNT, apply_fit();
+                if (sel == M_SMOOTH && (step || ok)) g_settings.smooth = !g_settings.smooth, apply_filter();
+                if (sel == M_FULL && (step || ok)) toggle_fullscreen();
+                if (sel == M_VSYNC && (step || ok)) g_settings.vsync = !g_settings.vsync, SDL_SetRenderVSync(s_ren, g_settings.vsync);
+                if (ok && sel == M_KEYS) { page = MENU_KEYS; sel = 0; }
+                if (ok && sel == M_PAD) { page = MENU_PAD; sel = 0; }
+                if (ok && sel == M_DEFAULT_KEYS) {
+                    const A2nSettings keep = g_settings;
+                    a2n_settings_defaults();
+                    const A2nSettings def = g_settings;
+                    g_settings = keep;
+                    memcpy(g_settings.key, def.key, sizeof g_settings.key);
+                    memcpy(g_settings.pad, def.pad, sizeof g_settings.pad);
+                }
+                if (ok && sel == M_CLOSE) done = 1;
+            } else if (ok) {
+                if (sel == A2N_NBUTTONS) { page = MENU_MAIN; sel = 0; }
+                else waiting = 1;
+            }
+        }
+
+        draw_picture();
+        SDL_SetRenderDrawBlendMode(s_ren, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(s_ren, 0, 0, 24, 215);
+        const SDL_FRect all = { 0, 0, 640, 480 };
+        SDL_RenderFillRect(s_ren, &all);
+        SDL_SetRenderScale(s_ren, 1.5f, 1.5f);
+        char line[200], keys[160];
+        if (page == MENU_MAIN) {
+            menu_text(40, 30, "ALUNDRA 2 - REGLAGES", 0);
+            const char *fit_name[] = { "entiere, bandes noires", "multiple entier", "etiree" };
+            snprintf(line, sizeof line, "Image dans la fenetre : %s", fit_name[g_settings.fit]); menu_text(40, 90, line, sel == M_FIT);
+            snprintf(line, sizeof line, "Lissage de l'image : %s", g_settings.smooth ? "oui" : "non"); menu_text(40, 120, line, sel == M_SMOOTH);
+            snprintf(line, sizeof line, "Plein ecran : %s", g_settings.fullscreen ? "oui" : "non"); menu_text(40, 150, line, sel == M_FULL);
+            snprintf(line, sizeof line, "Synchronisation verticale : %s", g_settings.vsync ? "oui" : "non"); menu_text(40, 180, line, sel == M_VSYNC);
+            menu_text(40, 220, "Touches du clavier...", sel == M_KEYS);
+            menu_text(40, 250, "Boutons de la manette...", sel == M_PAD);
+            menu_text(40, 280, "Remettre les touches par defaut", sel == M_DEFAULT_KEYS);
+            menu_text(40, 330, "Fermer", sel == M_CLOSE);
+            menu_text(40, 400, "Haut/bas : choisir", 0);
+            menu_text(40, 420, "Gauche/droite ou Entree : changer", 0);
+            menu_text(40, 440, "Echap : fermer", 0);
+        } else {
+            menu_text(40, 20, page == MENU_KEYS ? "TOUCHES DU CLAVIER" : "BOUTONS DE LA MANETTE", 0);
+            for (int b = 0; b < A2N_NBUTTONS; ++b) {
+                if (waiting && b == sel) snprintf(line, sizeof line, "%-9s  ...", A2N_BUTTON_NAMES[b]);
+                else snprintf(line, sizeof line, "%-9s  %s", A2N_BUTTON_NAMES[b], page == MENU_KEYS ? key_label(b, keys, sizeof keys) : pad_label(b));
+                menu_text(40, 50 + b * 17.0f, line, sel == b);
+            }
+            menu_text(40, 50 + A2N_NBUTTONS * 17.0f + 6, "Retour", sel == A2N_NBUTTONS);
+            menu_text(40, 420, waiting ? (page == MENU_KEYS ? "Appuyez sur une touche" : "Appuyez sur un bouton")
+                                       : "Entree : changer ce bouton", 0);
+            menu_text(40, 440, waiting ? (page == MENU_KEYS ? "Echap : annuler   Suppr : effacer" : "Clavier : annuler")
+                                       : "Echap : retour", 0);
+        }
+        SDL_SetRenderScale(s_ren, 1, 1);
+        SDL_SetRenderDrawBlendMode(s_ren, SDL_BLENDMODE_NONE);
+        if (getenv("A2_MENU_SHOT")) {            /* test: save the menu's picture and leave */
+            SDL_Surface *shot = SDL_RenderReadPixels(s_ren, NULL);
+            if (shot) { SDL_SaveBMP(shot, getenv("A2_MENU_SHOT")); SDL_DestroySurface(shot); }
+            if (getenv("A2_MENU_PAGE") && page == MENU_MAIN) { page = atoi(getenv("A2_MENU_PAGE")); sel = 0; setenv("A2_MENU_SHOT", "/tmp/a2n/menu2.bmp", 1); continue; }
+            done = 1;
+        }
+        SDL_RenderPresent(s_ren);
+        SDL_Delay(16);
+    }
+    save_settings();
+    if (s_audio) { SDL_ClearAudioStream(s_audio); SDL_ResumeAudioStreamDevice(s_audio); }
 }
 
 /* ---------------------------------------------------------------- sound */
@@ -521,6 +718,7 @@ void a2n_host_vblank(void)
     if (opt.headless) return;
     SDL_Event e;
     while (SDL_PollEvent(&e)) handle_event(&e);
+    if (s_menu_wanted || (getenv("A2_MENU_SHOT") && s_vblanks == 200)) { s_menu_wanted = 0; run_menu(); if (getenv("A2_MENU_SHOT")) exit(0); }
     if (s_pad) SDL_RumbleGamepad(s_pad, s_rumble_small ? 0xFFFF : 0, (Uint16)(s_rumble_big * 257u), 100);
     present();
 }
@@ -692,13 +890,13 @@ int main(int argc, char *argv[])
         const char *a = argv[i];
         const char *v = i + 1 < argc ? argv[i + 1] : NULL;
         if (!strcmp(a, "--headless")) opt.headless = 1;
-        else if (!strcmp(a, "--fullscreen")) opt.fullscreen = 1;
-        else if (!strcmp(a, "--smooth")) opt.smooth = 1;
-        else if (!strcmp(a, "--vsync")) opt.vsync = 1;
+        else if (!strcmp(a, "--fullscreen")) opt.cli_fullscreen = 1;
+        else if (!strcmp(a, "--smooth")) opt.cli_smooth = 1;
+        else if (!strcmp(a, "--vsync")) opt.cli_vsync = 1;
         else if (!strcmp(a, "--data") && v) opt.data_opt = argv[++i];
         else if (!strcmp(a, "--saves") && v) opt.saves_opt = argv[++i];
         else if (!strcmp(a, "--import") && v) opt.import = argv[++i];
-        else if (!strcmp(a, "--scale") && v) opt.scale = atoi(argv[++i]);
+        else if (!strcmp(a, "--scale") && v) opt.cli_scale = atoi(argv[++i]);
         else if (!strcmp(a, "--frames") && v) opt.frames = atol(argv[++i]);
         else if (!strcmp(a, "--dump-vram") && v) opt.dump_vram = argv[++i];
         else if (!strcmp(a, "--dump-ram") && v) opt.dump_ram = argv[++i];
@@ -706,6 +904,7 @@ int main(int argc, char *argv[])
         else if (!strcmp(a, "--input") && v) load_input_script(argv[++i]);
         else if (!strcmp(a, "--verify-disc") && v) opt.verify = argv[++i];
         else if (!strcmp(a, "--self-test")) opt.self_test = 1;
+        else if (!strcmp(a, "--write-settings")) opt.write_settings = 1;
         else if (!strcmp(a, "--dump-audio") && v) {
             s_wav = fopen(argv[++i], "wb");
             if (s_wav) wav_header(s_wav, 0);
@@ -714,13 +913,18 @@ int main(int argc, char *argv[])
         else if (!strncmp(a, "-psn_", 5)) { }                      /* macOS Finder */
         else { usage(); return 2; }
     }
-    if (opt.scale < 1) opt.scale = 1;
     if (!SDL_Init(opt.headless ? 0 : SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
         fprintf(stderr, "a2: SDL: %s\n", SDL_GetError());
         return 1;
     }
     SDL_SetAppMetadata(TITLE, "1.0", "alundra2-fr");
     choose_dirs();
+    a2n_settings_load(s_settings_path);
+    if (opt.cli_fullscreen) g_settings.fullscreen = 1;
+    if (opt.cli_smooth) g_settings.smooth = 1;
+    if (opt.cli_vsync) g_settings.vsync = 1;
+    if (opt.cli_scale > 0) g_settings.window_scale = opt.cli_scale;
+    if (opt.write_settings) return a2n_settings_save(s_settings_path) ? 0 : 1;
 
     if (opt.self_test) return a2n_card_self_test();
     if (opt.import && !run_import(opt.import)) return 1;
