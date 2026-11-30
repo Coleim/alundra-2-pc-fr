@@ -669,10 +669,9 @@ static void run_menu(void)
         }
         SDL_SetRenderScale(s_ren, 1, 1);
         SDL_SetRenderDrawBlendMode(s_ren, SDL_BLENDMODE_NONE);
-        if (getenv("A2_MENU_SHOT")) {            /* test: save the menu's picture and leave */
+        if (getenv("A2_MENU_SHOT")) {            /* test: save the menu's picture (A2_MENU_SHOT=file.bmp) and leave */
             SDL_Surface *shot = SDL_RenderReadPixels(s_ren, NULL);
             if (shot) { SDL_SaveBMP(shot, getenv("A2_MENU_SHOT")); SDL_DestroySurface(shot); }
-            if (getenv("A2_MENU_PAGE") && page == MENU_MAIN) { page = atoi(getenv("A2_MENU_PAGE")); sel = 0; setenv("A2_MENU_SHOT", "/tmp/a2n/menu2.bmp", 1); continue; }
             done = 1;
         }
         SDL_RenderPresent(s_ren);
