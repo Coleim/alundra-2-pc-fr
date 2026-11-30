@@ -130,6 +130,7 @@ La console simulée est remplacée par un moteur PC autonome, `src/native/` (cib
 - [x] Notice d'installation en français : `docs/INSTALL_FR.md` (jointe aux paquets).
 
 ### Phase 6 — Validation 1:1 et release 1.0  `[ ]`  (L)
+- [~] Rendu GPU : trous entre polygones corrigés ; reste ~6 % de pixels à ±1 cran sur les scènes 3D et ~0,3 % à plus de 4 crans. Balayage des réglages de `tools/gpucheck` (`--knob`) : aucun ne gagne plus de 0,2 point, l'écart est structurel (arithmétique interne de la référence) ; jugé acceptable, à reprendre seulement si un défaut visible apparaît en jeu.
 - [ ] Parcours complet du jeu, du début à la fin, sans bloquant ; comparaison avec l'original sur des points de contrôle.
 - [ ] Sauvegardes de l'original chargées dans le port, et sauvegardes du port relues par l'original.
 - [ ] Toutes les cinématiques et vidéos, tous les mini-jeux, tous les menus.
