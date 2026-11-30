@@ -156,7 +156,7 @@ Aucune n'entre avant la 1.0. Chacune est un **réglage**, désactivé par défau
 | **60 images/s** (ou plus) | physique et animations réécrites, minuteries identifiées | XL | `[ ]` |
 | Interpolation d'images (alternative au vrai 60 fps) | GPU natif | M | `[ ]` |
 | Textures HD (IA) | formats de textures décodés, chargeur de textures | L | `[ ]` |
-| Vidéo d'intro HD | décodeur vidéo | M | `[ ]` |
+| Vidéo d'intro HD | export des films : `tools/export_media.py` (STR -> mp4 vérifié) ; reste le chargeur de vidéo remplacée | M | `[~]` |
 | Chargements instantanés, sauvegarde rapide | fichiers natifs | S | `[ ]` |
 | Remappage des touches, options modernes | entrées natives | S | `[ ]` |
 | Support d'autres versions (US/JP/DE…) | tout le reste | L | `[ ]` |
