@@ -51,7 +51,7 @@ jobs:
       - name: Configure
         run: >
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          -DA2_FRAMEWORK=OFF -DA2_ENGINE_ONLY=ON -DA2_FETCH_SDL3=ON ${{ matrix.cmake_args }}
+          -DA2_ENGINE_ONLY=ON -DA2_FETCH_SDL3=ON ${{ matrix.cmake_args }}
 
       - name: Build
         run: cmake --build build --target alundra2

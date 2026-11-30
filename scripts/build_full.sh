@@ -50,7 +50,7 @@ if [[ -n "${SDL3_SOURCE_DIR:-}" ]]; then SDL_ARGS+=(-DFETCHCONTENT_SOURCE_DIR_SD
 
 if [[ "${MAC}" == 1 ]]; then
   step "macOS build (universal)"
-  cmake -S . -B build-release-native -G Ninja -DCMAKE_BUILD_TYPE=Release -DA2_FRAMEWORK=OFF "${SDL_ARGS[@]}" \
+  cmake -S . -B build-release-native -G Ninja -DCMAKE_BUILD_TYPE=Release "${SDL_ARGS[@]}" \
         -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" > /dev/null
   cmake --build build-release-native --target alundra2
 fi
@@ -58,7 +58,7 @@ fi
 if [[ "${WIN}" == 1 ]]; then
   step "Windows x64 build (MinGW)"
   if [[ "$(uname)" == "Darwin" ]]; then TOOLCHAIN=cmake/toolchain-mingw-w64-macos.cmake; else TOOLCHAIN=cmake/toolchain-mingw-w64.cmake; fi
-  cmake -S . -B build-win64-native -G Ninja -DCMAKE_BUILD_TYPE=Release -DA2_FRAMEWORK=OFF "${SDL_ARGS[@]}" \
+  cmake -S . -B build-win64-native -G Ninja -DCMAKE_BUILD_TYPE=Release "${SDL_ARGS[@]}" \
         -DCMAKE_TOOLCHAIN_FILE="${TOOLCHAIN}" > /dev/null
   cmake --build build-win64-native --target alundra2
 fi
