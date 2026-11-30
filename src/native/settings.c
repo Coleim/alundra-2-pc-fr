@@ -22,6 +22,7 @@ void a2n_settings_defaults(void)
     memset(&g_settings, 0, sizeof g_settings);
     g_settings.window_scale = 3;
     g_settings.fit = A2N_FIT_LETTERBOX;
+    g_settings.render_scale = 1;
     for (int i = 0; i < A2N_NBUTTONS; ++i) g_settings.pad[i] = -1;
 
     int(*k)[A2N_KEYS_PER_BUTTON] = g_settings.key;
@@ -104,6 +105,7 @@ void a2n_settings_load(const char *path)
             else if (!strcmp(key, "window_scale")) g_settings.window_scale = atoi(val) < 1 ? 1 : atoi(val);
             else if (!strcmp(key, "smooth")) g_settings.smooth = atoi(val) != 0;
             else if (!strcmp(key, "vsync")) g_settings.vsync = atoi(val) != 0;
+            else if (!strcmp(key, "render_scale")) g_settings.render_scale = atoi(val) < 1 ? 1 : atoi(val) > 16 ? 16 : atoi(val);
             else if (!strcmp(key, "fit"))
                 for (int i = 0; i < A2N_FIT_COUNT; ++i)
                     if (!SDL_strcasecmp(val, A2N_FIT_NAMES[i])) g_settings.fit = i;
@@ -124,8 +126,8 @@ int a2n_settings_save(const char *path)
     if (!f) return 0;
     fprintf(f, "# Alundra 2 settings. Edited by the in-game menu (F1); keys use SDL names\n"
                "# (https://wiki.libsdl.org/SDL3/SDL_Scancode), up to %d per button, or \"none\".\n\n"
-               "[video]\nfullscreen = %d\nwindow_scale = %d\nsmooth = %d\nvsync = %d\nfit = %s\n\n[keyboard]\n",
-            A2N_KEYS_PER_BUTTON, g_settings.fullscreen, g_settings.window_scale, g_settings.smooth, g_settings.vsync,
+               "[video]\nfullscreen = %d\nwindow_scale = %d\nsmooth = %d\nvsync = %d\nrender_scale = %d\nfit = %s\n\n[keyboard]\n",
+            A2N_KEYS_PER_BUTTON, g_settings.fullscreen, g_settings.window_scale, g_settings.smooth, g_settings.vsync, g_settings.render_scale,
             A2N_FIT_NAMES[g_settings.fit]);
     for (int b = 0; b < A2N_NBUTTONS; ++b) {
         fprintf(f, "%s = ", A2N_BUTTON_NAMES[b]);

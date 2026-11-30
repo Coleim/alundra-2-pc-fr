@@ -2,7 +2,7 @@
  * host.c - the platform layer of the standalone engine (SDL3): window and picture, sound,
  * controllers, timing, files, and the first-launch import of the player's disc.
  *
- *   alundra2 [--data DIR] [--saves DIR] [--import IMAGE] [--fullscreen] [--scale N]
+ *   alundra2 [--data DIR] [--saves DIR] [--import IMAGE] [--fullscreen]  [--scale N]
  *            [--smooth] [--vsync] [--headless] [--frames N] [--dump-vram FILE]
  *            [--dump-ram FILE]
  *
@@ -39,15 +39,16 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #define TITLE "Alundra 2"
 
 static struct {
-    int headless, cli_fullscreen, cli_scale, cli_smooth, cli_vsync, self_test, write_settings;
+    int headless, cli_fullscreen, cli_scale, cli_smooth, cli_vsync, self_test, write_settings, cli_hd;
     long frames, shot_every;
     const char *data_opt, *saves_opt, *import, *dump_vram, *dump_ram, *shot_prefix, *verify;
-} opt = { 0, 0, 0, 0, 0, 0, 0, -1, 0, NULL, NULL, NULL, NULL, NULL, "shot", NULL };
+} opt = { 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, NULL, NULL, NULL, NULL, NULL, "shot", NULL };
 
 static char s_data[1024], s_saves[1024], s_settings_path[1100];
 static SDL_Window *s_win;
 static SDL_Renderer *s_ren;
-static SDL_Texture *s_tex15, *s_tex24;
+static SDL_Texture *s_tex15, *s_tex24, *s_texhd;
+static int s_texhd_w, s_texhd_h;
 static SDL_AudioStream *s_audio;
 static SDL_Gamepad *s_pad;
 static uint64_t s_vblanks;
@@ -188,6 +189,7 @@ static void apply_filter(void)
     const SDL_ScaleMode mode = g_settings.smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST;
     SDL_SetTextureScaleMode(s_tex15, mode);
     SDL_SetTextureScaleMode(s_tex24, mode);
+    if (s_texhd) SDL_SetTextureScaleMode(s_texhd, mode);
 }
 
 static void open_window(void)
@@ -224,6 +226,26 @@ static void draw_picture(void)
         if (h > 512) h = 512;
         x &= 1023;
         y &= 511;
+        int hd_scale = 0;
+        const uint32_t *hd = a2n_gpu_hd(&hd_scale);
+        if (hd && hd_scale > 1 && !depth24 && x + w <= 1024 && y + h <= 512) {
+            const int tw = w * hd_scale, th = h * hd_scale;
+            if (!s_texhd || s_texhd_w != tw || s_texhd_h != th) {
+                if (s_texhd) SDL_DestroyTexture(s_texhd);
+                s_texhd = SDL_CreateTexture(s_ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, tw, th);
+                s_texhd_w = tw;
+                s_texhd_h = th;
+                apply_filter();
+            }
+            if (s_texhd) {
+                const SDL_Rect hr = { 0, 0, tw, th };
+                SDL_UpdateTexture(s_texhd, &hr, hd + (size_t)y * hd_scale * 1024 * hd_scale + (size_t)x * hd_scale,
+                                  1024 * hd_scale * 4);
+                const SDL_FRect hs = { 0, 0, (float)tw, (float)th }, hdst = { 0, 0, 640, 480 };
+                SDL_RenderTexture(s_ren, s_texhd, &hs, &hdst);
+                return;
+            }
+        }
         SDL_Texture *t = depth24 ? s_tex24 : s_tex15;
         const int vw = depth24 ? (w * 3 + 1) / 2 : w;          /* width in VRAM halfwords */
         const SDL_Rect r = { 0, 0, w, h };
@@ -436,7 +458,7 @@ static void bind_pad(int b, int code)
 }
 
 enum { MENU_MAIN, MENU_KEYS, MENU_PAD };
-enum { M_FIT, M_SMOOTH, M_FULL, M_VSYNC, M_KEYS, M_PAD, M_DEFAULT_KEYS, M_CLOSE, M_COUNT };
+enum { M_RES, M_FIT, M_SMOOTH, M_FULL, M_VSYNC, M_KEYS, M_PAD, M_DEFAULT_KEYS, M_CLOSE, M_COUNT };
 
 static void menu_text(float x, float y, const char *s, int selected)
 {
@@ -506,6 +528,14 @@ static void run_menu(void)
             }
             if (page == MENU_MAIN) {
                 const int step = right - left;
+                if (sel == M_RES && (step || ok)) {
+                    static const int steps[] = { 1, 2, 3, 4, 6, 8 };
+                    int i = 0;
+                    while (i < 5 && steps[i] < g_settings.render_scale) i++;
+                    i = (i + (step ? step : 1) + 6) % 6;
+                    g_settings.render_scale = steps[i];
+                    a2n_gpu_set_hd(g_settings.render_scale);
+                }
                 if (sel == M_FIT && (step || ok)) g_settings.fit = (g_settings.fit + (step ? step : 1) + A2N_FIT_COUNT) % A2N_FIT_COUNT, apply_fit();
                 if (sel == M_SMOOTH && (step || ok)) g_settings.smooth = !g_settings.smooth, apply_filter();
                 if (sel == M_FULL && (step || ok)) toggle_fullscreen();
@@ -537,6 +567,9 @@ static void run_menu(void)
         if (page == MENU_MAIN) {
             menu_text(40, 30, "ALUNDRA 2 - REGLAGES", 0);
             const char *fit_name[] = { "entiere, bandes noires", "multiple entier", "etiree" };
+            if (g_settings.render_scale > 1) snprintf(line, sizeof line, "Definition : %dx (%dx%d)", g_settings.render_scale, 320 * g_settings.render_scale, 240 * g_settings.render_scale);
+            else snprintf(line, sizeof line, "Definition : d'origine (320x240)");
+            menu_text(40, 60, line, sel == M_RES);
             snprintf(line, sizeof line, "Image dans la fenetre : %s", fit_name[g_settings.fit]); menu_text(40, 90, line, sel == M_FIT);
             snprintf(line, sizeof line, "Lissage de l'image : %s", g_settings.smooth ? "oui" : "non"); menu_text(40, 120, line, sel == M_SMOOTH);
             snprintf(line, sizeof line, "Plein ecran : %s", g_settings.fullscreen ? "oui" : "non"); menu_text(40, 150, line, sel == M_FULL);
@@ -641,6 +674,24 @@ static void screenshot(const char *path)
     if (w <= 0 || h <= 0) return;
     if (w > 1024) w = 1024;
     if (h > 512) h = 512;
+    int hd_scale = 0;
+    const uint32_t *hd = a2n_gpu_hd(&hd_scale);
+    if (hd && hd_scale > 1 && on && !depth24 && x + w <= 1024 && y + h <= 512) {      /* the HD picture */
+        SDL_Surface *hs = SDL_CreateSurface(w * hd_scale, h * hd_scale, SDL_PIXELFORMAT_RGB24);
+        if (!hs) return;
+        for (int j = 0; j < h * hd_scale; ++j) {
+            uint8_t *row = (uint8_t *)hs->pixels + j * hs->pitch;
+            const uint32_t *src = hd + (size_t)(y * hd_scale + j) * 1024 * hd_scale + (size_t)x * hd_scale;
+            for (int i = 0; i < w * hd_scale; ++i) {
+                row[i * 3] = (uint8_t)(src[i] >> 16);
+                row[i * 3 + 1] = (uint8_t)(src[i] >> 8);
+                row[i * 3 + 2] = (uint8_t)src[i];
+            }
+        }
+        SDL_SaveBMP(hs, path);
+        SDL_DestroySurface(hs);
+        return;
+    }
     SDL_Surface *s = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_RGB24);
     if (!s) return;
     const uint16_t *vram = a2n_gpu_vram();
@@ -880,7 +931,7 @@ static void usage(void)
 {
     fprintf(stderr,
             "usage: alundra2 [--data DIR] [--saves DIR] [--import IMAGE.cue] [--fullscreen]\n"
-            "                [--scale N] [--smooth] [--vsync] [--headless] [--frames N]\n"
+            "                [--scale N] [--hd N] [--smooth] [--vsync] [--headless] [--frames N]\n"
             "                [--dump-vram FILE] [--dump-ram FILE]\n");
 }
 
@@ -905,6 +956,7 @@ int main(int argc, char *argv[])
         else if (!strcmp(a, "--verify-disc") && v) opt.verify = argv[++i];
         else if (!strcmp(a, "--self-test")) opt.self_test = 1;
         else if (!strcmp(a, "--write-settings")) opt.write_settings = 1;
+        else if (!strcmp(a, "--hd") && v) opt.cli_hd = atoi(argv[++i]);
         else if (!strcmp(a, "--dump-audio") && v) {
             s_wav = fopen(argv[++i], "wb");
             if (s_wav) wav_header(s_wav, 0);
@@ -924,6 +976,7 @@ int main(int argc, char *argv[])
     if (opt.cli_smooth) g_settings.smooth = 1;
     if (opt.cli_vsync) g_settings.vsync = 1;
     if (opt.cli_scale > 0) g_settings.window_scale = opt.cli_scale;
+    if (opt.cli_hd > 0) g_settings.render_scale = opt.cli_hd;
     if (opt.write_settings) return a2n_settings_save(s_settings_path) ? 0 : 1;
 
     if (opt.self_test) return a2n_card_self_test();
@@ -944,6 +997,7 @@ int main(int argc, char *argv[])
     }
     SDL_free(exe);
 
+    a2n_gpu_set_hd(g_settings.render_scale);
     open_window();
     open_audio();
     open_first_gamepad();

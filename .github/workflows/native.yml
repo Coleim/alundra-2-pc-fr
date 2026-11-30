@@ -59,8 +59,8 @@ jobs:
       - name: GPU tools and coverage test
         if: matrix.name != 'windows-x64'
         run: |
-          cc -O2 -Isrc/native tools/gpucheck/gpucheck.c src/native/gpu.c -o build/gpucheck
-          cc -O2 -Isrc/native tools/gpucheck/gputest.c src/native/gpu.c -o build/gputest
+          cc -O2 -Isrc/native tools/gpucheck/gpucheck.c src/native/gpu.c src/native/gpu_hd.c -o build/gpucheck
+          cc -O2 -Isrc/native tools/gpucheck/gputest.c src/native/gpu.c src/native/gpu_hd.c -o build/gputest
           build/gputest
 
       - uses: actions/upload-artifact@v4

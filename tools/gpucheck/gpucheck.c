@@ -10,8 +10,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
-#include "gpu.h"
+#include "gpu_hd.h"
 
 static uint16_t s_after[VRAM_W * VRAM_H], s_before[VRAM_W * VRAM_H];
 static uint32_t s_owner[VRAM_W * VRAM_H];
@@ -119,6 +120,8 @@ static void replay(const char *path)
 /* --probe: for each differing pixel of a 4-bit textured rectangle, which U offset the
  * reference used (searching -4..4 around ours) */
 static int s_probe;
+static int s_hd_scale, s_hd_y;
+static const char *s_hd_out;
 
 static uint16_t texel8(int tx, int ty, int u, int v, int cx, int cy)
 {
@@ -146,6 +149,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--diff") && i + 1 < argc) { diff = argv[++i]; continue; }
         if (!strcmp(argv[i], "--show") && i + 1 < argc) { s_show_op = (int)strtol(argv[++i], NULL, 16); continue; }
         if (!strcmp(argv[i], "--probe")) { s_probe = 1; continue; }
+        if (!strcmp(argv[i], "--hd") && i + 3 < argc) { s_hd_scale = atoi(argv[++i]); s_hd_out = argv[++i]; s_hd_y = atoi(argv[++i]); continue; }
         if (!strcmp(argv[i], "--region") && i + 1 < argc) { sscanf(argv[++i], "%d,%d,%d,%d", &s_rx0, &s_ry0, &s_rx1, &s_ry1); continue; }
         if (!strcmp(argv[i], "--pixel") && i + 1 < argc) { sscanf(argv[++i], "%d,%d", &g_gpu_dbg_x, &g_gpu_dbg_y); continue; }
         if (!strcmp(argv[i], "--knob") && i + 1 < argc) {
@@ -165,7 +169,26 @@ int main(int argc, char **argv)
         snprintf(p, sizeof p, "%s.%s.after", prefix, argv[i]);
         if (!load(p, s_after, sizeof s_after)) { fprintf(stderr, "%s: missing\n", p); continue; }
         snprintf(p, sizeof p, "%s.%s.cmds", prefix, argv[i]);
+        if (s_hd_scale > 1) {                 /* HD: start from the same VRAM, draw the same commands */
+            gpu_hd_set_scale(1);
+            gpu_hd_set_scale(s_hd_scale);
+            gpu_hd_load(0, 0, VRAM_W, VRAM_H, g_vram);
+        }
+        const clock_t t0 = clock();
         replay(p);
+        if (s_hd_scale > 1) fprintf(stderr, "replay %s: %.1f ms\n", argv[i], 1000.0 * (double)(clock() - t0) / CLOCKS_PER_SEC);
+        if (s_hd_scale > 1 && s_hd_out) {
+            FILE *o = fopen(s_hd_out, "wb");
+            const int S = s_hd_scale, W = 320 * S, H = 240 * S;
+            fprintf(o, "P6\n%d %d\n255\n", W, H);
+            const uint32_t *hd = gpu_hd_buffer();
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const uint32_t c = hd[(size_t)(s_hd_y * S + y) * VRAM_W * S + x];
+                    fputc((int)(c >> 16) & 255, o); fputc((int)(c >> 8) & 255, o); fputc((int)c & 255, o);
+                }
+            fclose(o);
+        }
         long by_op[256] = { 0 }, by_op_minor[256] = { 0 };
         long bad = 0, minor = 0, over = 0, under = 0, large = 0;
         for (int k = 0; k < VRAM_W * VRAM_H; ++k) {

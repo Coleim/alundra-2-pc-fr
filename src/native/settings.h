@@ -18,6 +18,7 @@ typedef struct {
     int window_scale;                   /* size of the first window, in multiples of 320x240 */
     int smooth;                         /* linear filter when the picture is enlarged */
     int vsync;
+    int render_scale;                   /* internal resolution: 1 = the PlayStation's, 2..8 = HD */
     int fit;                            /* A2N_FIT_* : how the picture fills the window */
     int key[A2N_NBUTTONS][A2N_KEYS_PER_BUTTON];     /* SDL scancodes, 0 = none */
     int pad[A2N_NBUTTONS];              /* SDL gamepad buttons, -1 = none, or A2N_PAD_TRIGGER_* */

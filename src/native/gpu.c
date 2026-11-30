@@ -11,7 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "gpu.h"
+#include "gpu_hd.h"
 
 uint16_t g_vram[VRAM_W * VRAM_H];
 GpuState g_gpu;
@@ -156,6 +156,8 @@ static inline uint16_t texel(int u, int v, int clut_x, int clut_y)
     }
 }
 
+uint16_t gpu_texel(int u, int v, int clut_x, int clut_y) { return texel(u, v, clut_x, clut_y); }
+
 /* texel modulated by an 8-bit color (0x80 = unchanged), with optional dithering */
 static inline uint16_t modulate(uint16_t t, int r, int g, int b, int dx, int dy, int dither)
 {
@@ -208,12 +210,6 @@ static inline uint16_t shade(int r, int g, int b, int dx, int dy, int dither)
 }
 
 /* ---- polygons ---- */
-
-typedef struct {
-    int x, y;
-    int r, g, b;
-    int u, v;
-} Vtx;
 
 /* attribute gradients across the triangle, in 1/2^32 units */
 typedef struct {
@@ -390,6 +386,7 @@ static inline int sy(uint32_t w) { return ((int)((w >> 16) & 0x7FF) ^ 0x400) - 0
 
 void gpu_fill(int x, int y, int w, int h, uint32_t color)
 {
+    if (g_gpu_hd_scale) gpu_hd_fill(x, y, w, h, color);
     x &= 0x3F0;
     y &= 0x1FF;
     w = ((w & 0x3FF) + 0xF) & ~0xF;
@@ -437,6 +434,10 @@ int gpu_command(const uint32_t *w, int n)
         }
         triangle(&v[0], &v[1], &v[2], gouraud, textured, semi, raw, clut_x, clut_y);
         if (quad) triangle(&v[1], &v[2], &v[3], gouraud, textured, semi, raw, clut_x, clut_y);
+        if (g_gpu_hd_scale) {
+            gpu_hd_triangle(&v[0], &v[1], &v[2], gouraud, textured, semi, raw, clut_x, clut_y);
+            if (quad) gpu_hd_triangle(&v[1], &v[2], &v[3], gouraud, textured, semi, raw, clut_x, clut_y);
+        }
         return gouraud ? nv * (2 + textured) : 1 + nv * (1 + textured);
     }
     if (cmd >= 0x40 && cmd < 0x60) {
@@ -458,7 +459,10 @@ int gpu_command(const uint32_t *w, int n)
             cur.r = (int)(color & 0xFF);
             cur.g = (int)((color >> 8) & 0xFF);
             cur.b = (int)((color >> 16) & 0xFF);
-            if (count > 0) line(&prev, &cur, gouraud, semi);
+            if (count > 0) {
+                line(&prev, &cur, gouraud, semi);
+                if (g_gpu_hd_scale) gpu_hd_line(&prev, &cur, gouraud, semi);
+            }
             prev = cur;
             count++;
             if (!poly && count == 2) break;
@@ -484,6 +488,9 @@ int gpu_command(const uint32_t *w, int n)
         else wd = ht = 16;
         rect(sx(xy) + g_gpu.off_x, sy(xy) + g_gpu.off_y, wd, ht, (int)(w[0] & 0xFF), (int)((w[0] >> 8) & 0xFF),
              (int)((w[0] >> 16) & 0xFF), textured, semi, raw, u0, v0, clut_x, clut_y);
+        if (g_gpu_hd_scale)
+            gpu_hd_rect(sx(xy) + g_gpu.off_x, sy(xy) + g_gpu.off_y, wd, ht, (int)(w[0] & 0xFF), (int)((w[0] >> 8) & 0xFF),
+                        (int)((w[0] >> 16) & 0xFF), textured, semi, raw, u0, v0, clut_x, clut_y);
         return k;
     }
     if (cmd >= 0x80 && cmd < 0xA0) {                     /* VRAM to VRAM */
@@ -500,6 +507,7 @@ int gpu_command(const uint32_t *w, int n)
 
 void gpu_copy(int sx0, int sy0, int dx0, int dy0, int w, int h)
 {
+    if (g_gpu_hd_scale) gpu_hd_copy(sx0, sy0, dx0, dy0, w, h);
     w = ((w - 1) & 0x3FF) + 1;
     h = ((h - 1) & 0x1FF) + 1;
     for (int j = 0; j < h; ++j)
@@ -538,6 +546,7 @@ void gpu_apply_drawenv(const uint8_t *e)
 /* CPU to VRAM (LoadImage) and VRAM to CPU (StoreImage); pixels are 16-bit little-endian */
 void gpu_load(int x, int y, int w, int h, const uint16_t *src)
 {
+    if (g_gpu_hd_scale) gpu_hd_load(x, y, w, h, src);
     for (int j = 0; j < h; ++j)
         for (int i = 0; i < w; ++i) {
             uint16_t *d = &g_vram[((y + j) & 511) * VRAM_W + ((x + i) & 1023)];
