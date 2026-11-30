@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "gpu_hd.h"
+#include "gpu_tex.h"
 
 uint16_t g_vram[VRAM_W * VRAM_H];
 GpuState g_gpu;
@@ -388,6 +389,7 @@ static inline int sy(uint32_t w) { return ((int)((w >> 16) & 0x7FF) ^ 0x400) - 0
 void gpu_fill(int x, int y, int w, int h, uint32_t color)
 {
     if (g_gpu_hd_scale) gpu_hd_fill(x, y, w, h, color);
+    if (g_gpu_tex_on) gpu_tex_note_clear(x & 0x3F0, y & 0x1FF, ((w & 0x3FF) + 0xF) & ~0xF, h & 0x1FF);
     x &= 0x3F0;
     y &= 0x1FF;
     w = ((w & 0x3FF) + 0xF) & ~0xF;
@@ -517,6 +519,7 @@ int gpu_command(const uint32_t *w, int n)
 void gpu_copy(int sx0, int sy0, int dx0, int dy0, int w, int h)
 {
     if (g_gpu_hd_scale) gpu_hd_copy(sx0, sy0, dx0, dy0, w, h);
+    if (g_gpu_tex_on) gpu_tex_note_copy(sx0, sy0, dx0, dy0, ((w - 1) & 0x3FF) + 1, ((h - 1) & 0x1FF) + 1);
     w = ((w - 1) & 0x3FF) + 1;
     h = ((h - 1) & 0x1FF) + 1;
     for (int j = 0; j < h; ++j)
@@ -557,6 +560,7 @@ void gpu_apply_drawenv(const uint8_t *e)
 void gpu_load(int x, int y, int w, int h, const uint16_t *src)
 {
     if (g_gpu_hd_scale) gpu_hd_load(x, y, w, h, src);
+    if (g_gpu_tex_on) gpu_tex_note_load(x, y, w, h, src);
     for (int j = 0; j < h; ++j)
         for (int i = 0; i < w; ++i) {
             uint16_t *d = &g_vram[((y + j) & 511) * VRAM_W + ((x + i) & 1023)];

@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "gpu_hd.h"
+#include "gpu_tex.h"
 
 int g_gpu_hd_scale;
 static uint32_t *s_hd;
@@ -153,6 +154,7 @@ void gpu_hd_triangle(const Vtx *a, const Vtx *b, const Vtx *c, int gouraud, int 
     if (y1 > (g_gpu.area_y1 + 1) * S - 1) y1 = (g_gpu.area_y1 + 1) * S - 1;
     if (x0 > x1 || y0 > y1) return;
 
+    if (textured && g_gpu_tex_on) gpu_tex_begin(clut_x, clut_y);
     Grad gr, gg, gb, gu, gv;
     if (gouraud) {
         grad(&gr, v0, v1, v2, v0->r, v1->r, v2->r, area);
@@ -220,6 +222,13 @@ void gpu_hd_triangle(const Vtx *a, const Vtx *b, const Vtx *c, int gouraud, int 
                 const uint16_t t = last_t;
                 if (t) {
                     int tr = e8(t & 31), tg = e8((t >> 5) & 31), tb = e8((t >> 10) & 31);
+                    if (g_gpu_tex_on) {
+                        uint32_t argb;
+                        const int rc = gpu_tex_sample(tu, tv, (float)(uint32_t)uu * (1.0f / 4294967296.0f),
+                                                      (float)(uint32_t)vv * (1.0f / 4294967296.0f), &argb);
+                        if (rc == 2) goto next_pixel;
+                        if (rc == 1) { tr = (int)((argb >> 16) & 255); tg = (int)((argb >> 8) & 255); tb = (int)(argb & 255); }
+                    }
                     if (!raw) {
                         tr = clamp8((tr * r) >> 7);
                         tg = clamp8((tg * g) >> 7);
@@ -230,6 +239,7 @@ void gpu_hd_triangle(const Vtx *a, const Vtx *b, const Vtx *c, int gouraud, int 
             } else {
                 plot(X, Y, r, g, bl, semi, 0);
             }
+        next_pixel:
             rr += gr.dx; gv_ += gg.dx; bv += gb.dx;
             uu += gu.dx; vv += gv.dx;
         }
@@ -264,6 +274,7 @@ void gpu_hd_rect(int x, int y, int w, int h, int r, int g, int b, int textured, 
                  int clut_x, int clut_y)
 {
     if (!s_hd) return;
+    if (textured && g_gpu_tex_on) gpu_tex_begin(clut_x, clut_y);
     int bx0, bx1;
     bounds(&bx0, &bx1);
     for (int j = 0; j < h; ++j) {
@@ -278,6 +289,26 @@ void gpu_hd_rect(int x, int y, int w, int h, int r, int g, int b, int textured, 
                 const uint16_t t = gpu_texel(u, v, clut_x, clut_y);
                 if (!t) continue;
                 int tr = e8(t & 31), tg = e8((t >> 5) & 31), tb = e8((t >> 10) & 31);
+                if (g_gpu_tex_on) {                    /* each HD pixel of the block samples its own spot */
+                    const int S = g_gpu_hd_scale;
+                    for (int sb = 0; sb < S; ++sb)
+                        for (int sa = 0; sa < S; ++sa) {
+                            int cr = tr, cg = tg, cb = tb;
+                            uint32_t argb;
+                            const float fu = (float)(g_gpu.flip_x ? S - 1 - sa : sa) / (float)S + 0.5f / (float)S;
+                            const float fv = (float)(g_gpu.flip_y ? S - 1 - sb : sb) / (float)S + 0.5f / (float)S;
+                            const int rc = gpu_tex_sample(u, v, fu, fv, &argb);
+                            if (rc == 2) continue;
+                            if (rc == 1) { cr = (int)((argb >> 16) & 255); cg = (int)((argb >> 8) & 255); cb = (int)(argb & 255); }
+                            if (!raw) {
+                                cr = clamp8((cr * r) >> 7);
+                                cg = clamp8((cg * g) >> 7);
+                                cb = clamp8((cb * b) >> 7);
+                            }
+                            plot(px * S + sa, py * S + sb, cr, cg, cb, semi && (t & 0x8000), (t >> 15) & 1u);
+                        }
+                    continue;
+                }
                 if (!raw) {
                     tr = clamp8((tr * r) >> 7);
                     tg = clamp8((tg * g) >> 7);

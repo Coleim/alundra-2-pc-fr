@@ -28,6 +28,7 @@
 #include "engine.h"
 #include "host.h"
 #include "native_modules.h"
+#include "gpu_tex.h"
 #include "settings.h"
 
 #ifdef _WIN32
@@ -40,7 +41,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 
 static struct {
     int headless, cli_fullscreen, cli_scale, cli_smooth, cli_vsync, self_test, write_settings, cli_hd;
-    const char *cli_aspect;
+    const char *cli_aspect, *textures, *dump_textures;
     long frames, shot_every;
     const char *data_opt, *saves_opt, *import, *dump_vram, *dump_ram, *shot_prefix, *verify;
 } opt = { .frames = -1, .shot_prefix = "shot" };
@@ -975,7 +976,7 @@ static void usage(void)
 {
     fprintf(stderr,
             "usage: alundra2 [--data DIR] [--saves DIR] [--import IMAGE.cue] [--fullscreen]\n"
-            "                [--scale N] [--hd N] [--smooth] [--vsync] [--headless] [--frames N]\n"
+            "                [--scale N] [--hd N] [--aspect 16:9] [--textures DIR] [--dump-textures DIR] [--smooth] [--vsync] [--headless] [--frames N]\n"
             "                [--dump-vram FILE] [--dump-ram FILE]\n");
 }
 
@@ -1002,6 +1003,8 @@ int main(int argc, char *argv[])
         else if (!strcmp(a, "--write-settings")) opt.write_settings = 1;
         else if (!strcmp(a, "--hd") && v) opt.cli_hd = atoi(argv[++i]);
         else if (!strcmp(a, "--aspect") && v) opt.cli_aspect = argv[++i];
+        else if (!strcmp(a, "--textures") && v) opt.textures = argv[++i];
+        else if (!strcmp(a, "--dump-textures") && v) opt.dump_textures = argv[++i];
         else if (!strcmp(a, "--dump-audio") && v) {
             s_wav = fopen(argv[++i], "wb");
             if (s_wav) wav_header(s_wav, 0);
@@ -1046,6 +1049,14 @@ int main(int argc, char *argv[])
 
     open_window();
     apply_render_mode();
+    {   /* HD textures: --textures DIR, else hd/textures in the user's folder when it exists */
+        char dir[1100];
+        char *pref = SDL_GetPrefPath(NULL, "alundra2-fr");
+        snprintf(dir, sizeof dir, "%shd/textures", pref ? pref : "./");
+        SDL_free(pref);
+        const char *rep = opt.textures ? opt.textures : SDL_GetPathInfo(dir, NULL) ? dir : NULL;
+        gpu_tex_init(rep, opt.dump_textures);
+    }
     open_audio();
     open_first_gamepad();
     if (getenv("A2_WATCHDOG")) {
