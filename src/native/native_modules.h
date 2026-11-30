@@ -23,6 +23,7 @@ void a2n_libc_init(void);
 /* gpu.c, libgpu.c */
 void a2n_gpu_init(void);
 void a2n_gpu_event(void);
+void a2n_xa_use_replacement(const char *dir);   /* HD sound for the streamed music and voices */
 uint32_t a2n_movie_frame(void);                /* frame number of the movie being streamed (0: none yet) */
 const uint16_t *a2n_gpu_vram(void);
 const uint32_t *a2n_gpu_hd(int *scale, int *extra, size_t *stride);   /* HD picture (0x00RRGGBB), NULL when off */

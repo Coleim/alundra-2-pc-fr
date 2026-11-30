@@ -154,3 +154,9 @@ translation, both builds): `scripts/build_full.sh --disc /path/to/alundra.cue`.
 - **HD movie** (`--video DIR`, or `<user folder>/hd/video`): frames `00001.png`... replace the
   movie's frames (matched by the frame counter the drive reports). `tools/hd_video.py
   extracted/files/A2STR.STR --out hd-video` makes them from your disc (ffmpeg + Real-ESRGAN).
+- **HD sound** (`--audio DIR`, or `<user folder>/hd/audio`): `tools/hd_audio.py extracted/files
+  --out hd-audio` decodes every XA channel (STEREO.XA, MONO.XA, and the movie's sound) with
+  ffmpeg at 48 kHz into WAV files, plus `index.bin` (which sector of the original is which part
+  of which file, by CRC of its payload). Replace the WAV files with enhanced versions of the
+  same length to improve them; the sound effects played by the sound chip itself are not
+  replaced yet.

@@ -41,7 +41,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 
 static struct {
     int headless, cli_fullscreen, cli_scale, cli_smooth, cli_vsync, self_test, write_settings, cli_hd;
-    const char *cli_aspect, *textures, *dump_textures, *video;
+    const char *cli_aspect, *textures, *dump_textures, *video, *audio;
     long frames, shot_every;
     const char *data_opt, *saves_opt, *import, *dump_vram, *dump_ram, *shot_prefix, *verify;
 } opt = { .frames = -1, .shot_prefix = "shot" };
@@ -1013,7 +1013,7 @@ static void usage(void)
 {
     fprintf(stderr,
             "usage: alundra2 [--data DIR] [--saves DIR] [--import IMAGE.cue] [--fullscreen]\n"
-            "                [--scale N] [--hd N] [--aspect 16:9] [--textures DIR] [--dump-textures DIR] [--video DIR] [--smooth] [--vsync] [--headless] [--frames N]\n"
+            "                [--scale N] [--hd N] [--aspect 16:9] [--textures DIR] [--dump-textures DIR] [--video DIR] [--audio DIR] [--smooth] [--vsync] [--headless] [--frames N]\n"
             "                [--dump-vram FILE] [--dump-ram FILE]\n");
 }
 
@@ -1042,6 +1042,7 @@ int main(int argc, char *argv[])
         else if (!strcmp(a, "--aspect") && v) opt.cli_aspect = argv[++i];
         else if (!strcmp(a, "--textures") && v) opt.textures = argv[++i];
         else if (!strcmp(a, "--video") && v) opt.video = argv[++i];
+        else if (!strcmp(a, "--audio") && v) opt.audio = argv[++i];
         else if (!strcmp(a, "--dump-textures") && v) opt.dump_textures = argv[++i];
         else if (!strcmp(a, "--dump-audio") && v) {
             s_wav = fopen(argv[++i], "wb");
@@ -1097,6 +1098,9 @@ int main(int argc, char *argv[])
         snprintf(dir, sizeof dir, "%shd/video", pref2 ? pref2 : "./");
         if (opt.video) snprintf(s_video_dir, sizeof s_video_dir, "%s", opt.video);
         else if (SDL_GetPathInfo(dir, NULL)) snprintf(s_video_dir, sizeof s_video_dir, "%s", dir);
+        snprintf(dir, sizeof dir, "%shd/audio", pref2 ? pref2 : "./");
+        if (opt.audio) a2n_xa_use_replacement(opt.audio);
+        else if (SDL_GetPathInfo(dir, NULL)) a2n_xa_use_replacement(dir);
         SDL_free(pref);
     }
     open_audio();

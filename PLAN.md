@@ -150,13 +150,13 @@ Aucune n'entre avant la 1.0. Chacune est un **réglage**, désactivé par défau
 | **Contrôles analogiques 360°** (cap exact du stick) | couche entrées + caméra réécrites | M | `[~]` prototype vérifié (cap), mouvement réel à confirmer |
 | Vitesse proportionnelle à l'inclinaison du stick | entités du joueur réécrites | M | `[ ]` |
 | **Caméra au stick droit** | caméra réécrite | M | `[ ]` |
-| **Écran large (16:9, 21:9)** sans objets qui apparaissent sur les bords | rendu et caméra réécrits | L | `[ ]` |
+| **Écran large (16:9, 21:9, 32:9)** sans objets qui apparaissent sur les bords | mécanisme fait (`--aspect`) ; il reste à élargir les tests de visibilité du jeu, à valider en jeu réel | L | `[~]` |
 | Interface recadrée pour l'écran large | idem | M | `[ ]` |
-| **Définition** (rendu interne 2x–8x, correction des polygones qui tremblent) | GPU natif | M | `[ ]` |
+| **Définition** (rendu interne 2x–16x) | `--hd N`, menu F1 ; vérifié sur captures | M | `[x]` |
 | **60 images/s** (ou plus) | physique et animations réécrites, minuteries identifiées | XL | `[ ]` |
 | Interpolation d'images (alternative au vrai 60 fps) | GPU natif | M | `[ ]` |
-| Textures HD (IA) | formats de textures décodés, chargeur de textures | L | `[ ]` |
-| Vidéo d'intro HD | export des films : `tools/export_media.py` (STR -> mp4 vérifié) ; reste le chargeur de vidéo remplacée | M | `[~]` |
+| Textures HD (IA) | `--textures` (remplacement par empreinte), `--dump-textures`, `tools/hd_textures.py` ; chaîne vérifiée | L | `[x]` |
+| Vidéo d'intro HD | `--video`, `tools/hd_video.py` (images PNG agrandies, remplacement vérifié) | M | `[x]` |
 | Chargements instantanés, sauvegarde rapide | fichiers natifs | S | `[ ]` |
 | Remappage des touches, options modernes | entrées natives | S | `[ ]` |
 | Support d'autres versions (US/JP/DE…) | tout le reste | L | `[ ]` |
