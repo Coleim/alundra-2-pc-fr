@@ -170,21 +170,23 @@ int main(int argc, char **argv)
         if (!load(p, s_after, sizeof s_after)) { fprintf(stderr, "%s: missing\n", p); continue; }
         snprintf(p, sizeof p, "%s.%s.cmds", prefix, argv[i]);
         if (s_hd_scale > 1) {                 /* HD: start from the same VRAM, draw the same commands */
+            const int extra = getenv("A2_EXTRA") ? atoi(getenv("A2_EXTRA")) : 0;
             gpu_hd_set_scale(1);
-            gpu_hd_set_scale(s_hd_scale);
+            gpu_hd_set_mode(s_hd_scale, extra);
             gpu_hd_load(0, 0, VRAM_W, VRAM_H, g_vram);
         }
         const clock_t t0 = clock();
         replay(p);
+        if (getenv("A2_STAT")) fprintf(stderr, "polygons %s: %d, crossing left %d, crossing right %d, fully outside %d\n", argv[i], g_gpu_stat[0], g_gpu_stat[1], g_gpu_stat[2], g_gpu_stat[3]);
         if (s_hd_scale > 1) fprintf(stderr, "replay %s: %.1f ms\n", argv[i], 1000.0 * (double)(clock() - t0) / CLOCKS_PER_SEC);
         if (s_hd_scale > 1 && s_hd_out) {
             FILE *o = fopen(s_hd_out, "wb");
-            const int S = s_hd_scale, W = 320 * S, H = 240 * S;
+            const int S = s_hd_scale, E = gpu_hd_extra(), W = (320 + 2 * E) * S, H = 240 * S;
             fprintf(o, "P6\n%d %d\n255\n", W, H);
             const uint32_t *hd = gpu_hd_buffer();
             for (int y = 0; y < H; ++y)
                 for (int x = 0; x < W; ++x) {
-                    const uint32_t c = hd[(size_t)(s_hd_y * S + y) * VRAM_W * S + x];
+                    const uint32_t c = hd[(size_t)(s_hd_y * S + y) * gpu_hd_stride() + x - E * S];
                     fputc((int)(c >> 16) & 255, o); fputc((int)(c >> 8) & 255, o); fputc((int)c & 255, o);
                 }
             fclose(o);

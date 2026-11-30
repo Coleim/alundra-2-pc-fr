@@ -191,8 +191,14 @@ static int n_ResetGraph(CPUState *cpu)
 }
 
 const uint16_t *a2n_gpu_vram(void) { return g_vram; }
-const uint32_t *a2n_gpu_hd(int *scale) { *scale = gpu_hd_scale(); return gpu_hd_buffer(); }
-void a2n_gpu_set_hd(int scale) { gpu_hd_set_scale(scale); }
+const uint32_t *a2n_gpu_hd(int *scale, int *extra, size_t *stride)
+{
+    *scale = gpu_hd_scale();
+    *extra = gpu_hd_extra();
+    *stride = gpu_hd_stride();
+    return gpu_hd_buffer();
+}
+void a2n_gpu_set_hd(int scale, int extra) { gpu_hd_set_mode(scale, extra); }
 
 void a2n_gpu_display(int *x, int *y, int *w, int *h, int *depth24, int *enabled)
 {

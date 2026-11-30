@@ -17,6 +17,7 @@ uint16_t g_vram[VRAM_W * VRAM_H];
 GpuState g_gpu;
 uint32_t *g_gpu_owner;          /* diagnostics (tools/gpucheck): command that wrote each pixel */
 uint32_t g_gpu_cmd_index;
+int g_gpu_stat[4];              /* polygons: total, crossing the drawing area's left/right edge, fully outside it */
 int g_gpu_knob[8];              /* experiments (tools/gpucheck --knob i=v) */
 int g_gpu_dbg_x = -1, g_gpu_dbg_y = -1;   /* tools/gpucheck --pixel: trace one pixel */
 
@@ -432,6 +433,14 @@ int gpu_command(const uint32_t *w, int n)
                 if (i == 1) gpu_set_texpage(((uv >> 16) & 0x9FF) | (g_gpu.texpage_raw & ~0x9FFu));
             }
         }
+        {
+            int mn = v[0].x, mx = v[0].x;
+            for (int i = 1; i < nv; ++i) { if (v[i].x < mn) mn = v[i].x; if (v[i].x > mx) mx = v[i].x; }
+            g_gpu_stat[0]++;
+            if (mx < g_gpu.area_x0 || mn > g_gpu.area_x1) g_gpu_stat[3]++;
+            else if (mn < g_gpu.area_x0) g_gpu_stat[1]++;
+            else if (mx > g_gpu.area_x1) g_gpu_stat[2]++;
+        }
         triangle(&v[0], &v[1], &v[2], gouraud, textured, semi, raw, clut_x, clut_y);
         if (quad) triangle(&v[1], &v[2], &v[3], gouraud, textured, semi, raw, clut_x, clut_y);
         if (g_gpu_hd_scale) {
@@ -540,6 +549,7 @@ void gpu_apply_drawenv(const uint8_t *e)
     g_gpu.tw_off_y = (ty >> 3) & 0x1F;
     const uint32_t tpage = (uint32_t)(e[0x14] | (e[0x15] << 8));
     gpu_set_texpage((tpage & 0x9FF) | ((uint32_t)e[0x16] << 9) | ((uint32_t)e[0x17] << 10));
+    if (g_gpu_hd_scale) gpu_hd_env();
     if (e[0x18]) gpu_fill(cx, cy, cw, ch, (uint32_t)e[0x19] | ((uint32_t)e[0x1A] << 8) | ((uint32_t)e[0x1B] << 16));
 }
 

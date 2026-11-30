@@ -133,3 +133,16 @@ translation, both builds): `scripts/build_full.sh --disc /path/to/alundra.cue`.
 | `A2_LOG_CD=1`, `A2_LOG_DMA=1`, `A2_LOG_DRAW=1`, `A2_DUMP_DRAW_AT=n` | device logs |
 | `A2_POKE=vblank:addr=value` | write a guest word at a given vertical blank |
 | `A2_DISABLE=f1,f2` | leave these hand-written functions out (translated ones run) |
+
+## Remaster options (settings menu, F1)
+
+- **Definition** (`--hd N`, 2 to 16): a second frame buffer N times larger, drawn by the same
+  commands (`src/native/gpu_hd.c`) with 8 bits per channel; the game keeps reading the native
+  VRAM. At 1 the picture is the PlayStation's, bit for bit.
+- **Format** (`--aspect 16:9|16:10|21:9|32:9|screen`): widens the scene on both sides (needs the
+  HD picture, 2x at least). The projection is unchanged, so the view widens sideways. The game
+  only sends the polygons its own visibility tests keep: those tests are made for 4:3, so the
+  extra sides show what crosses the old edges until the tests are widened (to be done in
+  real play, room by room).
+- **Window**: resizing never changes the picture (bars, whole multiples or stretch).
+- **Keys and pad**: remappable, saved in `settings.ini`.

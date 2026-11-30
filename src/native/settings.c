@@ -13,6 +13,7 @@ const char *const A2N_BUTTON_NAMES[A2N_NBUTTONS] = {
     "SELECT", "L3", "R3", "START", "UP", "RIGHT", "DOWN", "LEFT",
     "L2", "R2", "L1", "R1", "TRIANGLE", "CIRCLE", "CROSS", "SQUARE",
 };
+const char *const A2N_ASPECT_NAMES[A2N_ASPECT_COUNT] = { "4:3", "16:9", "16:10", "21:9", "32:9", "screen" };
 const char *const A2N_FIT_NAMES[A2N_FIT_COUNT] = { "letterbox", "integer", "stretch" };
 
 enum { SELECT, L3, R3, START, UP, RIGHT, DOWN, LEFT, L2, R2, L1, R1, TRIANGLE, CIRCLE, CROSS, SQUARE };
@@ -106,6 +107,9 @@ void a2n_settings_load(const char *path)
             else if (!strcmp(key, "smooth")) g_settings.smooth = atoi(val) != 0;
             else if (!strcmp(key, "vsync")) g_settings.vsync = atoi(val) != 0;
             else if (!strcmp(key, "render_scale")) g_settings.render_scale = atoi(val) < 1 ? 1 : atoi(val) > 16 ? 16 : atoi(val);
+            else if (!strcmp(key, "aspect"))
+                for (int i = 0; i < A2N_ASPECT_COUNT; ++i)
+                    if (!SDL_strcasecmp(val, A2N_ASPECT_NAMES[i])) g_settings.aspect = i;
             else if (!strcmp(key, "fit"))
                 for (int i = 0; i < A2N_FIT_COUNT; ++i)
                     if (!SDL_strcasecmp(val, A2N_FIT_NAMES[i])) g_settings.fit = i;
@@ -126,9 +130,9 @@ int a2n_settings_save(const char *path)
     if (!f) return 0;
     fprintf(f, "# Alundra 2 settings. Edited by the in-game menu (F1); keys use SDL names\n"
                "# (https://wiki.libsdl.org/SDL3/SDL_Scancode), up to %d per button, or \"none\".\n\n"
-               "[video]\nfullscreen = %d\nwindow_scale = %d\nsmooth = %d\nvsync = %d\nrender_scale = %d\nfit = %s\n\n[keyboard]\n",
+               "[video]\nfullscreen = %d\nwindow_scale = %d\nsmooth = %d\nvsync = %d\nrender_scale = %d\naspect = %s\nfit = %s\n\n[keyboard]\n",
             A2N_KEYS_PER_BUTTON, g_settings.fullscreen, g_settings.window_scale, g_settings.smooth, g_settings.vsync, g_settings.render_scale,
-            A2N_FIT_NAMES[g_settings.fit]);
+            A2N_ASPECT_NAMES[g_settings.aspect], A2N_FIT_NAMES[g_settings.fit]);
     for (int b = 0; b < A2N_NBUTTONS; ++b) {
         fprintf(f, "%s = ", A2N_BUTTON_NAMES[b]);
         int n = 0;

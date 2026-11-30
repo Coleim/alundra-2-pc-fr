@@ -4,6 +4,7 @@
 #ifndef A2N_GPU_HD_H
 #define A2N_GPU_HD_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "gpu.h"
@@ -16,10 +17,17 @@ typedef struct {
 
 extern int g_gpu_hd_scale;       /* 0 when off */
 
+/* extra: native pixels shown on each side of the scene (widescreen); the buffer is then wider on the left */
+void gpu_hd_set_mode(int scale, int extra);
+int gpu_hd_extra(void);
+size_t gpu_hd_stride(void);                      /* pixels per row of gpu_hd_buffer() */
+void gpu_hd_env(void);                           /* a new drawing environment was applied */
+
 /* 0 or 1: off. Reallocates and clears the HD buffer. */
 void gpu_hd_set_scale(int scale);
 int gpu_hd_scale(void);
-/* pixels 0x00RRGGBB (bit 31: the mask bit), (VRAM_W * scale) wide; NULL when off */
+/* pixels 0x00RRGGBB (bit 31: the mask bit); the first pixel is native (0, 0), negative columns
+ * (widescreen margin) lie before it; NULL when off */
 const uint32_t *gpu_hd_buffer(void);
 
 void gpu_hd_triangle(const Vtx *v0, const Vtx *v1, const Vtx *v2, int gouraud, int textured, int semi, int raw,

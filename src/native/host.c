@@ -40,9 +40,10 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 
 static struct {
     int headless, cli_fullscreen, cli_scale, cli_smooth, cli_vsync, self_test, write_settings, cli_hd;
+    const char *cli_aspect;
     long frames, shot_every;
     const char *data_opt, *saves_opt, *import, *dump_vram, *dump_ram, *shot_prefix, *verify;
-} opt = { 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, NULL, NULL, NULL, NULL, NULL, "shot", NULL };
+} opt = { .frames = -1, .shot_prefix = "shot" };
 
 static char s_data[1024], s_saves[1024], s_settings_path[1100];
 static SDL_Window *s_win;
@@ -177,11 +178,43 @@ void a2n_host_fatal_hook(void)
 
 /* ---------------------------------------------------------------- window */
 
+/* native pixels added on each side of the 4:3 picture for the chosen aspect ratio */
+static int s_extra;
+
+static double aspect_value(void)
+{
+    static const double v[] = { 4.0 / 3, 16.0 / 9, 16.0 / 10, 21.0 / 9, 32.0 / 9 };
+    if (g_settings.aspect == A2N_ASPECT_SCREEN) {
+        SDL_Rect r;
+        if (s_win && SDL_GetDisplayBounds(SDL_GetDisplayForWindow(s_win), &r) && r.h > 0) return (double)r.w / r.h;
+        return 16.0 / 9;
+    }
+    return v[g_settings.aspect];
+}
+
+static int effective_scale(void)
+{
+    return g_settings.aspect != A2N_ASPECT_4_3 && g_settings.render_scale < 2 ? 2 : g_settings.render_scale;
+}
+
+static void apply_fit(void);
+
+/* the HD picture and its width follow the settings */
+static void apply_render_mode(void)
+{
+    const double a = aspect_value();
+    int extra = a > 4.0 / 3 + 0.01 ? (int)((320.0 * a / (4.0 / 3) - 320.0) / 2 + 0.5) : 0;
+    if (extra > 270) extra = 270;
+    s_extra = extra;
+    a2n_gpu_set_hd(effective_scale(), extra);
+    if (s_ren) apply_fit();
+}
+
 static void apply_fit(void)
 {
     static const SDL_RendererLogicalPresentation mode[A2N_FIT_COUNT] = {
         SDL_LOGICAL_PRESENTATION_LETTERBOX, SDL_LOGICAL_PRESENTATION_INTEGER_SCALE, SDL_LOGICAL_PRESENTATION_STRETCH };
-    SDL_SetRenderLogicalPresentation(s_ren, 640, 480, mode[g_settings.fit]);
+    SDL_SetRenderLogicalPresentation(s_ren, 640 + 4 * s_extra, 480, mode[g_settings.fit]);
 }
 
 static void apply_filter(void)
@@ -226,10 +259,12 @@ static void draw_picture(void)
         if (h > 512) h = 512;
         x &= 1023;
         y &= 511;
-        int hd_scale = 0;
-        const uint32_t *hd = a2n_gpu_hd(&hd_scale);
-        if (hd && hd_scale > 1 && !depth24 && x + w <= 1024 && y + h <= 512) {
-            const int tw = w * hd_scale, th = h * hd_scale;
+        int hd_scale = 0, hd_extra = 0;
+        size_t hd_stride = 0;
+        const uint32_t *hd = a2n_gpu_hd(&hd_scale, &hd_extra, &hd_stride);
+        const int E = w == 320 ? hd_extra : 0;
+        if (hd && hd_scale > 1 && !depth24 && x + w + E <= 1024 && x - E >= -hd_extra) {
+            const int tw = (w + 2 * E) * hd_scale, th = h * hd_scale;
             if (!s_texhd || s_texhd_w != tw || s_texhd_h != th) {
                 if (s_texhd) SDL_DestroyTexture(s_texhd);
                 s_texhd = SDL_CreateTexture(s_ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, tw, th);
@@ -239,9 +274,10 @@ static void draw_picture(void)
             }
             if (s_texhd) {
                 const SDL_Rect hr = { 0, 0, tw, th };
-                SDL_UpdateTexture(s_texhd, &hr, hd + (size_t)y * hd_scale * 1024 * hd_scale + (size_t)x * hd_scale,
-                                  1024 * hd_scale * 4);
-                const SDL_FRect hs = { 0, 0, (float)tw, (float)th }, hdst = { 0, 0, 640, 480 };
+                SDL_UpdateTexture(s_texhd, &hr, hd + (size_t)y * hd_scale * hd_stride + (ptrdiff_t)(x - E) * hd_scale,
+                                  (int)(hd_stride * 4));
+                const float f = 640.0f / (float)w;
+                const SDL_FRect hs = { 0, 0, (float)tw, (float)th }, hdst = { 0, 0, f * (float)(w + 2 * E), 480 };
                 SDL_RenderTexture(s_ren, s_texhd, &hs, &hdst);
                 return;
             }
@@ -257,7 +293,7 @@ static void draw_picture(void)
                 for (int i = 0; i < vw; ++i) tmp[j * vw + i] = vram[((y + j) & 511) * 1024 + ((x + i) & 1023)];
             SDL_UpdateTexture(t, &r, tmp, vw * 2);
         }
-        const SDL_FRect src = { 0, 0, (float)w, (float)h }, dst = { 0, 0, 640, 480 };
+        const SDL_FRect src = { 0, 0, (float)w, (float)h }, dst = { (float)(2 * s_extra), 0, 640, 480 };
         SDL_RenderTexture(s_ren, t, &src, &dst);
     }
 }
@@ -458,7 +494,7 @@ static void bind_pad(int b, int code)
 }
 
 enum { MENU_MAIN, MENU_KEYS, MENU_PAD };
-enum { M_RES, M_FIT, M_SMOOTH, M_FULL, M_VSYNC, M_KEYS, M_PAD, M_DEFAULT_KEYS, M_CLOSE, M_COUNT };
+enum { M_RES, M_ASPECT, M_FIT, M_SMOOTH, M_FULL, M_VSYNC, M_KEYS, M_PAD, M_DEFAULT_KEYS, M_CLOSE, M_COUNT };
 
 static void menu_text(float x, float y, const char *s, int selected)
 {
@@ -534,7 +570,11 @@ static void run_menu(void)
                     while (i < 5 && steps[i] < g_settings.render_scale) i++;
                     i = (i + (step ? step : 1) + 6) % 6;
                     g_settings.render_scale = steps[i];
-                    a2n_gpu_set_hd(g_settings.render_scale);
+                    apply_render_mode();
+                }
+                if (sel == M_ASPECT && (step || ok)) {
+                    g_settings.aspect = (g_settings.aspect + (step ? step : 1) + A2N_ASPECT_COUNT) % A2N_ASPECT_COUNT;
+                    apply_render_mode();
                 }
                 if (sel == M_FIT && (step || ok)) g_settings.fit = (g_settings.fit + (step ? step : 1) + A2N_FIT_COUNT) % A2N_FIT_COUNT, apply_fit();
                 if (sel == M_SMOOTH && (step || ok)) g_settings.smooth = !g_settings.smooth, apply_filter();
@@ -560,7 +600,7 @@ static void run_menu(void)
         draw_picture();
         SDL_SetRenderDrawBlendMode(s_ren, SDL_BLENDMODE_BLEND);
         SDL_SetRenderDrawColor(s_ren, 0, 0, 24, 215);
-        const SDL_FRect all = { 0, 0, 640, 480 };
+        const SDL_FRect all = { 0, 0, (float)(640 + 4 * s_extra), 480 };
         SDL_RenderFillRect(s_ren, &all);
         SDL_SetRenderScale(s_ren, 1.5f, 1.5f);
         char line[200], keys[160];
@@ -569,14 +609,16 @@ static void run_menu(void)
             const char *fit_name[] = { "entiere, bandes noires", "multiple entier", "etiree" };
             if (g_settings.render_scale > 1) snprintf(line, sizeof line, "Definition : %dx (%dx%d)", g_settings.render_scale, 320 * g_settings.render_scale, 240 * g_settings.render_scale);
             else snprintf(line, sizeof line, "Definition : d'origine (320x240)");
-            menu_text(40, 60, line, sel == M_RES);
-            snprintf(line, sizeof line, "Image dans la fenetre : %s", fit_name[g_settings.fit]); menu_text(40, 90, line, sel == M_FIT);
-            snprintf(line, sizeof line, "Lissage de l'image : %s", g_settings.smooth ? "oui" : "non"); menu_text(40, 120, line, sel == M_SMOOTH);
-            snprintf(line, sizeof line, "Plein ecran : %s", g_settings.fullscreen ? "oui" : "non"); menu_text(40, 150, line, sel == M_FULL);
-            snprintf(line, sizeof line, "Synchronisation verticale : %s", g_settings.vsync ? "oui" : "non"); menu_text(40, 180, line, sel == M_VSYNC);
-            menu_text(40, 220, "Touches du clavier...", sel == M_KEYS);
-            menu_text(40, 250, "Boutons de la manette...", sel == M_PAD);
-            menu_text(40, 280, "Remettre les touches par defaut", sel == M_DEFAULT_KEYS);
+            menu_text(40, 40, line, sel == M_RES);
+            snprintf(line, sizeof line, "Format de l'image : %s%s", A2N_ASPECT_NAMES[g_settings.aspect], g_settings.aspect && g_settings.render_scale < 2 ? " (definition 2x)" : "");
+            menu_text(40, 70, line, sel == M_ASPECT);
+            snprintf(line, sizeof line, "Image dans la fenetre : %s", fit_name[g_settings.fit]); menu_text(40, 100, line, sel == M_FIT);
+            snprintf(line, sizeof line, "Lissage de l'image : %s", g_settings.smooth ? "oui" : "non"); menu_text(40, 130, line, sel == M_SMOOTH);
+            snprintf(line, sizeof line, "Plein ecran : %s", g_settings.fullscreen ? "oui" : "non"); menu_text(40, 160, line, sel == M_FULL);
+            snprintf(line, sizeof line, "Synchronisation verticale : %s", g_settings.vsync ? "oui" : "non"); menu_text(40, 190, line, sel == M_VSYNC);
+            menu_text(40, 230, "Touches du clavier...", sel == M_KEYS);
+            menu_text(40, 260, "Boutons de la manette...", sel == M_PAD);
+            menu_text(40, 290, "Remettre les touches par defaut", sel == M_DEFAULT_KEYS);
             menu_text(40, 330, "Fermer", sel == M_CLOSE);
             menu_text(40, 400, "Haut/bas : choisir", 0);
             menu_text(40, 420, "Gauche/droite ou Entree : changer", 0);
@@ -674,15 +716,17 @@ static void screenshot(const char *path)
     if (w <= 0 || h <= 0) return;
     if (w > 1024) w = 1024;
     if (h > 512) h = 512;
-    int hd_scale = 0;
-    const uint32_t *hd = a2n_gpu_hd(&hd_scale);
-    if (hd && hd_scale > 1 && on && !depth24 && x + w <= 1024 && y + h <= 512) {      /* the HD picture */
-        SDL_Surface *hs = SDL_CreateSurface(w * hd_scale, h * hd_scale, SDL_PIXELFORMAT_RGB24);
+    int hd_scale = 0, hd_extra = 0;
+    size_t hd_stride = 0;
+    const uint32_t *hd = a2n_gpu_hd(&hd_scale, &hd_extra, &hd_stride);
+    const int E = w == 320 ? hd_extra : 0;
+    if (hd && hd_scale > 1 && on && !depth24 && x + w + E <= 1024 && x - E >= -hd_extra && y + h <= 512) {   /* the HD picture */
+        SDL_Surface *hs = SDL_CreateSurface((w + 2 * E) * hd_scale, h * hd_scale, SDL_PIXELFORMAT_RGB24);
         if (!hs) return;
         for (int j = 0; j < h * hd_scale; ++j) {
             uint8_t *row = (uint8_t *)hs->pixels + j * hs->pitch;
-            const uint32_t *src = hd + (size_t)(y * hd_scale + j) * 1024 * hd_scale + (size_t)x * hd_scale;
-            for (int i = 0; i < w * hd_scale; ++i) {
+            const uint32_t *src = hd + (size_t)(y * hd_scale + j) * hd_stride + (ptrdiff_t)(x - E) * hd_scale;
+            for (int i = 0; i < (w + 2 * E) * hd_scale; ++i) {
                 row[i * 3] = (uint8_t)(src[i] >> 16);
                 row[i * 3 + 1] = (uint8_t)(src[i] >> 8);
                 row[i * 3 + 2] = (uint8_t)src[i];
@@ -957,6 +1001,7 @@ int main(int argc, char *argv[])
         else if (!strcmp(a, "--self-test")) opt.self_test = 1;
         else if (!strcmp(a, "--write-settings")) opt.write_settings = 1;
         else if (!strcmp(a, "--hd") && v) opt.cli_hd = atoi(argv[++i]);
+        else if (!strcmp(a, "--aspect") && v) opt.cli_aspect = argv[++i];
         else if (!strcmp(a, "--dump-audio") && v) {
             s_wav = fopen(argv[++i], "wb");
             if (s_wav) wav_header(s_wav, 0);
@@ -977,6 +1022,8 @@ int main(int argc, char *argv[])
     if (opt.cli_vsync) g_settings.vsync = 1;
     if (opt.cli_scale > 0) g_settings.window_scale = opt.cli_scale;
     if (opt.cli_hd > 0) g_settings.render_scale = opt.cli_hd;
+    for (int i = 0; opt.cli_aspect && i < A2N_ASPECT_COUNT; ++i)
+        if (!SDL_strcasecmp(opt.cli_aspect, A2N_ASPECT_NAMES[i])) g_settings.aspect = i;
     if (opt.write_settings) return a2n_settings_save(s_settings_path) ? 0 : 1;
 
     if (opt.self_test) return a2n_card_self_test();
@@ -997,8 +1044,8 @@ int main(int argc, char *argv[])
     }
     SDL_free(exe);
 
-    a2n_gpu_set_hd(g_settings.render_scale);
     open_window();
+    apply_render_mode();
     open_audio();
     open_first_gamepad();
     if (getenv("A2_WATCHDOG")) {

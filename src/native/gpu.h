@@ -20,6 +20,7 @@ extern uint16_t g_vram[VRAM_W * VRAM_H];
 extern GpuState g_gpu;
 extern uint32_t *g_gpu_owner, g_gpu_cmd_index;
 extern int g_gpu_knob[8];
+extern int g_gpu_stat[4];
 extern int g_gpu_dbg_x, g_gpu_dbg_y;
 
 void gpu_reset(void);

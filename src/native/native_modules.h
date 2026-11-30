@@ -2,6 +2,7 @@
 #ifndef A2N_NATIVE_MODULES_H
 #define A2N_NATIVE_MODULES_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -23,8 +24,8 @@ void a2n_libc_init(void);
 void a2n_gpu_init(void);
 void a2n_gpu_event(void);
 const uint16_t *a2n_gpu_vram(void);
-const uint32_t *a2n_gpu_hd(int *scale);        /* HD picture (0x00RRGGBB), NULL when off */
-void a2n_gpu_set_hd(int scale);                /* 1 = off */
+const uint32_t *a2n_gpu_hd(int *scale, int *extra, size_t *stride);   /* HD picture (0x00RRGGBB), NULL when off */
+void a2n_gpu_set_hd(int scale, int extra);     /* scale 1 = off; extra: widescreen pixels per side */
 void a2n_gpu_display(int *x, int *y, int *w, int *h, int *depth24, int *enabled);
 
 /* cd.c */
