@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 # Two builds share this tree:
 #   alundra2     the standalone game (src/native/ + the game code in C): no console simulation
 #   psx-runtime  the PSXRecomp reference runtime (A2_FRAMEWORK=ON), used to verify alundra2
-option(A2_FRAMEWORK "Also build the PSXRecomp reference runtime (psx-runtime)" ON)
+option(A2_FRAMEWORK "Also build the PSXRecomp reference runtime (psx-runtime)" OFF)
 set(PSXRECOMP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/psxrecomp" CACHE PATH
     "Path to psxrecomp")
 if(A2_FRAMEWORK AND NOT EXISTS "${PSXRECOMP_ROOT}/runtime/runtime.cmake")

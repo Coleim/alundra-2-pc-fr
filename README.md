@@ -34,6 +34,11 @@ code: personal use only.
 
 ## The reference runtime (PSXRecomp, used to verify the standalone game)
 
+Optional: playing and building `alundra2` never needs it (`A2_FRAMEWORK` is OFF by default and
+the submodules need not be fetched). It only serves to compare the standalone game with the
+original runtime (replays, GPU captures, GTE check). To build it, fetch the submodules and
+configure with `-DA2_FRAMEWORK=ON`.
+
 ### Build (macOS / Linux)
 
 ```bash
