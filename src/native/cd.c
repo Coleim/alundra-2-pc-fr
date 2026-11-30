@@ -22,6 +22,8 @@
 /* ---------------------------------------------------------------- the disc */
 
 int a2n_disc_read(uint32_t lba, uint8_t *raw);       /* disc.c */
+static uint32_t s_movie_frame, s_logged_frame;                       /* number of the last movie frame the drive delivered */
+uint32_t a2n_movie_frame(void) { return s_movie_frame; }
 uint32_t a2n_disc_sectors(void);
 
 static void msf_of(uint32_t lba, uint8_t *m, uint8_t *s, uint8_t *f)
@@ -157,6 +159,12 @@ static int read_one(void)
         return 0;
     }
     if ((cd.mode & 0x08) && form2_audio) return 0;          /* filtered out */
+    if (raw[24] == 0x60 && raw[25] == 0x01 && raw[26] == 0x01 && raw[27] == 0x80)      /* movie sector */
+        s_movie_frame = (uint32_t)raw[32] | ((uint32_t)raw[33] << 8) | ((uint32_t)raw[34] << 16) | ((uint32_t)raw[35] << 24);
+    if (s_movie_frame && getenv("A2_LOG_MOVIE") && s_movie_frame != s_logged_frame) {
+        s_logged_frame = s_movie_frame;
+        fprintf(stderr, "a2: movie frame %u (sector %u)\n", (unsigned)s_movie_frame, (unsigned)(cd.lba - 1));
+    }
     if (cd.n_queue >= 8) return 0;
     push_stat(1);
     Irq *q = &cd.queue[cd.n_queue - 1];

@@ -146,3 +146,11 @@ translation, both builds): `scripts/build_full.sh --disc /path/to/alundra.cue`.
   real play, room by room).
 - **Window**: resizing never changes the picture (bars, whole multiples or stretch).
 - **Keys and pad**: remappable, saved in `settings.ini`.
+- **HD textures** (`--textures DIR`, or `<user folder>/hd/textures`): the game's uploads to VRAM
+  are identified by a hash; a PNG named `<hash>_<depth>_<palette>.png` replaces the whole upload,
+  at any whole multiple of its size. `--dump-textures DIR` writes the originals in that naming
+  while you play; `tools/hd_textures.py DIR --out hd-textures` enlarges them (Real-ESRGAN,
+  downloaded once, run locally). Needs the HD picture (2x or more).
+- **HD movie** (`--video DIR`, or `<user folder>/hd/video`): frames `00001.png`... replace the
+  movie's frames (matched by the frame counter the drive reports). `tools/hd_video.py
+  extracted/files/A2STR.STR --out hd-video` makes them from your disc (ffmpeg + Real-ESRGAN).

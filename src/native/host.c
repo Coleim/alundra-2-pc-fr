@@ -41,7 +41,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 
 static struct {
     int headless, cli_fullscreen, cli_scale, cli_smooth, cli_vsync, self_test, write_settings, cli_hd;
-    const char *cli_aspect, *textures, *dump_textures;
+    const char *cli_aspect, *textures, *dump_textures, *video;
     long frames, shot_every;
     const char *data_opt, *saves_opt, *import, *dump_vram, *dump_ram, *shot_prefix, *verify;
 } opt = { .frames = -1, .shot_prefix = "shot" };
@@ -51,9 +51,19 @@ static SDL_Window *s_win;
 static SDL_Renderer *s_ren;
 static SDL_Texture *s_tex15, *s_tex24, *s_texhd;
 static int s_texhd_w, s_texhd_h;
+static char s_video_dir[1100];                 /* HD movie frames: 00001.png, 00002.png... */
+static SDL_Texture *s_texvid;
+static uint32_t s_texvid_frame, s_movie_seen;
+static uint64_t s_movie_changed;                /* vertical blank when the movie frame last changed */
 static SDL_AudioStream *s_audio;
 static SDL_Gamepad *s_pad;
 static uint64_t s_vblanks;
+
+/* a movie is playing: its frame counter moved a moment ago */
+static int movie_playing(void)
+{
+    return s_video_dir[0] && a2n_movie_frame() > 0 && s_vblanks - s_movie_changed < 8;
+}
 static uint8_t s_rumble_small, s_rumble_big;
 
 /* ---------------------------------------------------------------- time */
@@ -260,6 +270,26 @@ static void draw_picture(void)
         if (h > 512) h = 512;
         x &= 1023;
         y &= 511;
+        if (movie_playing()) {                                                 /* the HD movie frame */
+            const uint32_t frame = a2n_movie_frame();
+            if (frame != s_texvid_frame) {
+                char p[1200];
+                snprintf(p, sizeof p, "%s/%05u.png", s_video_dir, (unsigned)frame);
+                SDL_Surface *img = SDL_LoadPNG(p);
+                if (img) {
+                    if (s_texvid) SDL_DestroyTexture(s_texvid);
+                    s_texvid = SDL_CreateTextureFromSurface(s_ren, img);
+                    if (s_texvid) SDL_SetTextureScaleMode(s_texvid, SDL_SCALEMODE_LINEAR);
+                    SDL_DestroySurface(img);
+                    s_texvid_frame = frame;
+                }
+            }
+            if (s_texvid && s_texvid_frame == frame) {
+                const SDL_FRect vdst = { (float)(2 * s_extra), 0, 640, 480 };
+                SDL_RenderTexture(s_ren, s_texvid, NULL, &vdst);
+                return;
+            }
+        }
         int hd_scale = 0, hd_extra = 0;
         size_t hd_stride = 0;
         const uint32_t *hd = a2n_gpu_hd(&hd_scale, &hd_extra, &hd_stride);
@@ -717,6 +747,12 @@ static void screenshot(const char *path)
     if (w <= 0 || h <= 0) return;
     if (w > 1024) w = 1024;
     if (h > 512) h = 512;
+    if (on && movie_playing()) {                                                    /* the HD movie frame */
+        char vp[1200];
+        snprintf(vp, sizeof vp, "%s/%05u.png", s_video_dir, (unsigned)a2n_movie_frame());
+        SDL_Surface *img = SDL_LoadPNG(vp);
+        if (img) { SDL_SaveBMP(img, path); SDL_DestroySurface(img); return; }
+    }
     int hd_scale = 0, hd_extra = 0;
     size_t hd_stride = 0;
     const uint32_t *hd = a2n_gpu_hd(&hd_scale, &hd_extra, &hd_stride);
@@ -799,6 +835,7 @@ static void pokes(void)
 void a2n_host_vblank(void)
 {
     s_vblanks++;
+    if (a2n_movie_frame() != s_movie_seen) { s_movie_seen = a2n_movie_frame(); s_movie_changed = s_vblanks; }
     pokes();
     if (opt.shot_every > 0 && s_vblanks % (uint64_t)opt.shot_every == 0) {
         char p[1100];
@@ -976,7 +1013,7 @@ static void usage(void)
 {
     fprintf(stderr,
             "usage: alundra2 [--data DIR] [--saves DIR] [--import IMAGE.cue] [--fullscreen]\n"
-            "                [--scale N] [--hd N] [--aspect 16:9] [--textures DIR] [--dump-textures DIR] [--smooth] [--vsync] [--headless] [--frames N]\n"
+            "                [--scale N] [--hd N] [--aspect 16:9] [--textures DIR] [--dump-textures DIR] [--video DIR] [--smooth] [--vsync] [--headless] [--frames N]\n"
             "                [--dump-vram FILE] [--dump-ram FILE]\n");
 }
 
@@ -1004,6 +1041,7 @@ int main(int argc, char *argv[])
         else if (!strcmp(a, "--hd") && v) opt.cli_hd = atoi(argv[++i]);
         else if (!strcmp(a, "--aspect") && v) opt.cli_aspect = argv[++i];
         else if (!strcmp(a, "--textures") && v) opt.textures = argv[++i];
+        else if (!strcmp(a, "--video") && v) opt.video = argv[++i];
         else if (!strcmp(a, "--dump-textures") && v) opt.dump_textures = argv[++i];
         else if (!strcmp(a, "--dump-audio") && v) {
             s_wav = fopen(argv[++i], "wb");
@@ -1052,10 +1090,14 @@ int main(int argc, char *argv[])
     {   /* HD textures: --textures DIR, else hd/textures in the user's folder when it exists */
         char dir[1100];
         char *pref = SDL_GetPrefPath(NULL, "alundra2-fr");
+        const char *pref2 = pref;
         snprintf(dir, sizeof dir, "%shd/textures", pref ? pref : "./");
-        SDL_free(pref);
         const char *rep = opt.textures ? opt.textures : SDL_GetPathInfo(dir, NULL) ? dir : NULL;
         gpu_tex_init(rep, opt.dump_textures);
+        snprintf(dir, sizeof dir, "%shd/video", pref2 ? pref2 : "./");
+        if (opt.video) snprintf(s_video_dir, sizeof s_video_dir, "%s", opt.video);
+        else if (SDL_GetPathInfo(dir, NULL)) snprintf(s_video_dir, sizeof s_video_dir, "%s", dir);
+        SDL_free(pref);
     }
     open_audio();
     open_first_gamepad();
